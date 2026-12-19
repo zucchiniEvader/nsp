@@ -1,0 +1,20 @@
+{
+  "name": "NSP",
+  "id": "dev.nsp.app",
+  "version": "0.1.0",
+  "build": 1,
+  "theme": "theme.json",
+  "icon": {
+    "macos": "assets/icons/nsp-icon-macos.png",
+    "ios": "assets/icons/nsp-icon-ios.png",
+    "windows": "assets/icons/nsp-icon.png",
+    "linux": "assets/icons/nsp-icon.png",
+    "android": "assets/icons/nsp-icon.png",
+    "web": "assets/icons/nsp-icon.png"
+  },
+  "dependencies": {
+    "nsp-native": {
+      "path": "ext/nsp-native"
+    }
+  }
+}

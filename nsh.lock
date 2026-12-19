@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "nsp-native",
+      "version": "0.1.0",
+      "path": "ext/nsp-native",
+      "module": "nsp-native"
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <!-- Clean, simple deep ink-slate background -->
+    <linearGradient id="bgGrad" x1="512" y1="0" x2="512" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1B2636"/>
+      <stop offset="1" stop-color="#111925"/>
+    </linearGradient>
+
+    <!-- Warm porcelain ivory stems -->
+    <linearGradient id="pillarGrad" x1="512" y1="0" x2="512" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FCF9F4"/>
+      <stop offset="1" stop-color="#EAE3D8"/>
+    </linearGradient>
+
+    <!-- Signature terracotta-coral to warm amber diagonal -->
+    <linearGradient id="diagGrad" x1="236" y1="140" x2="788" y2="884" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF6536"/>
+      <stop offset="1" stop-color="#F59538"/>
+    </linearGradient>
+
+    <!-- Restrained inner rim bevel -->
+    <linearGradient id="rimGrad" x1="512" y1="0" x2="512" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.24"/>
+      <stop offset="0.32" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="0.78" stop-color="#000000" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.34"/>
+    </linearGradient>
+
+    <filter id="foldShadow" x="80" y="80" width="864" height="880" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#090F18" flood-opacity="0.34"/>
+    </filter>
+
+    <clipPath id="sqClip">
+      <path d="M 1024.00 512.00 L 1024.00 671.80 C 1024.00 773.21 1024.00 823.92 1006.74 878.50 C 985.05 938.10 938.10 985.05 878.50 1006.74 C 823.92 1024.00 773.21 1024.00 671.80 1024.00 L 352.20 1024.00 C 250.79 1024.00 200.08 1024.00 145.50 1006.74 C 85.90 985.05 38.95 938.10 17.26 878.50 C 0.00 823.92 0.00 773.21 0.00 671.80 L 0.00 352.20 C 0.00 250.79 0.00 200.08 17.26 145.50 C 38.95 85.90 85.90 38.95 145.50 17.26 C 200.08 0.00 250.79 0.00 352.20 0.00 L 671.80 0.00 C 773.21 0.00 823.92 0.00 878.50 17.26 C 938.10 38.95 985.05 85.90 1006.74 145.50 C 1024.00 200.08 1024.00 250.79 1024.00 352.20 Z"/>
+    </clipPath>
+
+    <!-- Clip fold shadow strictly onto the two slanted ivory stems -->
+    <clipPath id="stemsClip">
+      <polygon points="17.72,1180 236.12,140 408.12,140 189.72,1180"/>
+      <polygon points="615.88,884 834.28,-156 1006.28,-156 787.88,884"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#sqClip)">
+    <!-- Simple deep ink-slate background -->
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#bgGrad)"/>
+
+    <!-- Slanted ivory stems bleeding smoothly through bottom-left and top-right edges -->
+    <polygon points="17.72,1180 236.12,140 408.12,140 189.72,1180" fill="url(#pillarGrad)"/>
+    <polygon points="615.88,884 834.28,-156 1006.28,-156 787.88,884" fill="url(#pillarGrad)"/>
+
+    <!-- Soft fold shadow cast strictly onto the ivory stems -->
+    <g clip-path="url(#stemsClip)" filter="url(#foldShadow)">
+      <polygon points="236.12,140 436.12,140 787.88,884 587.88,884" fill="#FF6536"/>
+    </g>
+
+    <!-- Bold coral-to-amber slanted diagonal bar -->
+    <polygon points="236.12,140 436.12,140 787.88,884 587.88,884" fill="url(#diagGrad)"/>
+
+    <!-- Restrained inner rim bevel -->
+    <path d="M 1021.50 512.00 L 1021.50 673.12 C 1021.50 773.44 1021.50 823.59 1004.43 877.59 C 982.97 936.54 936.54 982.97 877.59 1004.43 C 823.59 1021.50 773.44 1021.50 673.12 1021.50 L 350.88 1021.50 C 250.56 1021.50 200.41 1021.50 146.41 1004.43 C 87.46 982.97 41.03 936.54 19.57 877.59 C 2.50 823.59 2.50 773.44 2.50 673.12 L 2.50 350.88 C 2.50 250.56 2.50 200.41 19.57 146.41 C 41.03 87.46 87.46 41.03 146.41 19.57 C 200.41 2.50 250.56 2.50 350.88 2.50 L 673.12 2.50 C 773.44 2.50 823.59 2.50 877.59 19.57 C 936.54 41.03 982.97 87.46 1004.43 146.41 C 1021.50 200.41 1021.50 250.56 1021.50 350.88 Z" stroke="url(#rimGrad)" stroke-width="5" fill="none"/>
+  </g>
+</svg>
