@@ -29,6 +29,7 @@ import { pluginsStore } from "./src/store/plugins";
 import { runtimeStore } from "./src/store/runtime";
 import { sessionStore } from "./src/store/session";
 import { skillsStore } from "./src/store/skills";
+import { syncStore } from "./src/store/sync";
 import { Button, LiveDot } from "./src/ui";
 
 // Eta's face, AKR DWG SC NFM (assets/fonts, with its notices): Regular, and Bold so that
@@ -61,12 +62,16 @@ function AppShell() {
     void pluginsStore.refreshInstalled();
     void memoryStore.refreshOverview();
     void botStore.initialize();
+    void syncStore.initialize();
   });
 
   // Track Bot view visibility so Outbox unread count clears on open and accumulates while away.
   effect(() => {
     botStore.setViewVisible(activeView() === "bot");
   });
+
+  // Register Sync Hub reactive push effects inside AppShell's reactive owner.
+  syncStore.installBroadcastEffects();
 
   // Refresh installed packages, Memory overview, and workspace Files/Changes whenever workspace changes.
   effect(() => {
@@ -493,8 +498,9 @@ function AppShell() {
       }
     });
 
-    // Cleanly terminate Pi RPC subprocesses and Bot scheduler on app quit.
+    // Cleanly terminate Pi RPC subprocesses, Bot scheduler, and Sync server on app quit.
     const stopQuit = Application.on("quit", () => {
+      syncStore.dispose();
       sessionStore.dispose();
       botStore.dispose();
     });

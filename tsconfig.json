@@ -1,4 +1,5 @@
 {
   "extends": "./.nsh/tsconfig.json",
-  "include": ["**/*.ts", "**/*.tsx"]
+  "include": ["App.tsx", "App.test.tsx", "src/**/*.ts", "src/**/*.tsx"],
+  "exclude": ["mobile", ".nsh", "ext"]
 }

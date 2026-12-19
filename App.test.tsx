@@ -988,3 +988,99 @@ test("switches UI language live between System, Chinese (中文), and English an
   await zhApp.waitFor("text:发送", { timeout: 3000 });
   await zhApp.waitFor("text:插件", { timeout: 3000 });
 });
+
+test("enables Mobile Sync Server in Settings, generates QR & pairing link, and syncs live with Mobile app", async () => {
+  const { parsePairingInput } = await import("./src/sync/protocol");
+
+  const desktop = await open("./App.tsx", {
+    platform: "macos",
+    width: 1220,
+    height: 780,
+    network: "live",
+    storage: SEEDED_STORAGE,
+  });
+
+  await desktop.waitFor("text:Ready", { timeout: 6000 });
+
+  // 1. Open Settings -> Mobile tab, bind localhost:17429, enable Sync Server
+  await desktop.press("id:sidebar-settings-btn");
+  await desktop.waitFor("id:settings-tab-sync", { timeout: 3000 });
+  await desktop.press("id:settings-tab-sync");
+  await desktop.waitFor("id:settings-sync-panel", { timeout: 3000 });
+
+  await desktop.clear("id:sync-port-input");
+  await desktop.type("id:sync-port-input", "17429");
+  await desktop.press("text:Localhost");
+  await desktop.press("id:sync-save-config-btn");
+
+  await desktop.press("id:sync-toggle-btn");
+  await desktop.waitFor("id:sync-qr-code", { timeout: 4000 });
+  await desktop.waitFor("text:Sync server running", { timeout: 4000 });
+
+  // 2. Copy pairing link (`nsp://connect?...`) and verify payload
+  await desktop.press("id:sync-copy-pair-link-btn");
+  const pairingText = desktop.clipboard() ?? "";
+  expect(pairingText.startsWith("nsp://connect?")).toBe(true);
+
+  const parsed = parsePairingInput(pairingText);
+  expect(parsed).not.toBeNull();
+  expect(parsed!.token.length).toBeGreaterThanOrEqual(16);
+
+  // 3. Boot our real Mobile client (`mobile/App.tsx`) paired to Desktop's live Sync Server!
+  const mobile = await open("./mobile/App.tsx", {
+    platform: "ios",
+    width: 393,
+    height: 852,
+    network: "live",
+    safeArea: { top: 54, bottom: 34, left: 0, right: 0 },
+    storage: {
+      "nsp.mobile.hosts.v1": JSON.stringify([
+        {
+          id: "host-desktop-live",
+          name: "Desktop Mac",
+          url: "http://127.0.0.1:17429",
+          fallbackUrls: [],
+          token: parsed!.token,
+          lastConnectedMs: null,
+          lastHostOs: null,
+        },
+      ]),
+      "nsp.mobile.activeHost.v1": "host-desktop-live",
+    },
+  });
+
+  // Mobile connects over real WebSocket -> Desktop Settings shows connected iPhone device live!
+  await desktop.waitFor("text:1 connected", { timeout: 5000 });
+  await desktop.waitFor("text:iPhone", { timeout: 3000 });
+
+  // Mobile Sessions tab displays Desktop's live `nsp` project & active session
+  await mobile.waitFor("text:Active on Desktop", { timeout: 5000 });
+  await mobile.waitFor("text:nsp", { timeout: 3000 });
+
+  // Close Desktop Settings so chat transcript is visible on Desktop
+  await desktop.press("text:Done");
+
+  // Open the active session on Mobile and send a prompt -> runs on Desktop Pi & syncs live!
+  await mobile.press("text:Active on Desktop");
+  await mobile.waitFor("id:mobile-chat-view", { timeout: 3000 });
+  await mobile.type("id:mobile-chat-composer-input", "Hello from iPhone over live Sync");
+  await mobile.press("id:mobile-chat-send-btn");
+
+  // BOTH Desktop and Mobile immediately show the prompt and streamed Pi reply!
+  await desktop.waitFor("text:Hello from iPhone over live Sync", { timeout: 5000 });
+  await desktop.waitFor(
+    "text:I inspected the workspace and updated src/config.ts for Hello from iPhone over live Sync.",
+    { timeout: 5000 },
+  );
+  await mobile.waitFor(
+    "text:I inspected the workspace and updated src/config.ts for Hello from iPhone over live Sync.",
+    { timeout: 5000 },
+  );
+
+  // Cleanly dispose Mobile and stop Desktop Sync Server
+  mobile.dispose();
+  await desktop.press("id:sidebar-settings-btn");
+  await desktop.press("id:settings-tab-sync");
+  await desktop.press("id:sync-toggle-btn");
+  await desktop.waitFor("text:Sync server off", { timeout: 3000 });
+});

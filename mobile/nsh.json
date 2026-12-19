@@ -1,0 +1,26 @@
+{
+  "name": "NSP",
+  "id": "dev.nsp.mobile",
+  "version": "0.1.0",
+  "build": 1,
+  "theme": "theme.json",
+  "schemes": ["nsp"],
+  "icon": {
+    "ios": "assets/icons/nsp-icon-ios.png",
+    "android": "assets/icons/nsp-icon.png",
+    "macos": "assets/icons/nsp-icon-macos.png",
+    "web": "assets/icons/nsp-icon.png"
+  },
+  "ios": {
+    "infoPlist": {
+      "NSLocalNetworkUsageDescription": "NSP connects to your Desktop sync server over Tailscale or your local network.",
+      "NSAppTransportSecurity": {
+        "NSAllowsArbitraryLoads": true,
+        "NSAllowsLocalNetworking": true
+      }
+    }
+  },
+  "android": {
+    "usesCleartextTraffic": true
+  }
+}

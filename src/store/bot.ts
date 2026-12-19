@@ -472,6 +472,19 @@ class BotStore {
     }
   }
 
+  /** Creates or updates a timer directly (used by synced remote/mobile clients). */
+  async upsertTimerRemote(input: TimerInput): Promise<TimerRecord> {
+    const saved = await Bot.upsertTimer(input);
+    await this.refreshState();
+    return saved;
+  }
+
+  /** Marks Bot timeline entries as read across local and synced devices. */
+  async markReadAll(): Promise<void> {
+    this.unreadCount.set(0);
+    await Bot.markRead();
+  }
+
   async runTimerNow(timer: TimerRecord): Promise<BotRunResult | null> {
     if (this.runningTimerId() !== null) return null;
     batch(() => {

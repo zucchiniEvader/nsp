@@ -2,6 +2,7 @@ import { batch, setColorScheme, signal, Storage } from "nsh";
 import {
   PiClient,
   Sessions,
+  Sync,
   Workspace,
   type DirectoryInfo,
   type PiProcessStatus,
@@ -9,6 +10,8 @@ import {
   type SessionSummary,
 } from "nsp-native";
 import { bi, i18n } from "../i18n";
+
+i18n.registerSystemLocaleDetector(() => (Workspace.systemLocale() === "zh" ? "zh" : "en"));
 import {
   extractActiveBranchUserEntries,
   extractTextContent,
@@ -885,6 +888,7 @@ class SessionStore {
   private syncKnownProjectsRegistry(): void {
     try {
       Sessions.syncKnownProjects(this.addedPaths);
+      Sync.saveProjectsRegistry(this.addedPaths);
     } catch {
       // Non-fatal registry sync failure
     }
@@ -1701,6 +1705,42 @@ class SessionStore {
   async sendQuickPrompt(text: string): Promise<void> {
     this.draft.set(text);
     await this.submitDraft("auto");
+  }
+
+  /**
+   * Sends an explicit prompt from a synced mobile/remote client without overwriting
+   * whatever draft text the user may currently be composing on Desktop.
+   */
+  async submitRemotePrompt(
+    rawText: string,
+    mode: "auto" | "steer" | "followUp" = "auto",
+  ): Promise<void> {
+    const text = rawText.trim();
+    if (!text) return;
+    if (this.connection() !== "connected") {
+      throw new Error("Pi is not connected on the host desktop.");
+    }
+
+    this.errorBanner.set(null);
+    this.redoStack.set([]);
+
+    if (!this.isStreaming()) {
+      this.appendOptimisticUser(text);
+      const res = await this.rpc("prompt", { message: text });
+      if (res?.disposition === "handled") {
+        this.liveActivity.set(null);
+      }
+      return;
+    }
+
+    const behavior = mode === "followUp" ? "followUp" : "steer";
+    if (behavior === "followUp") {
+      await this.rpc("follow_up", { message: text });
+      this.followUpQueue.update((q) => [...q, text]);
+    } else {
+      await this.rpc("steer", { message: text });
+      this.steeringQueue.update((q) => [...q, text]);
+    }
   }
 
   /**

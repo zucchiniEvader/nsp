@@ -1,15 +1,38 @@
-import { computed, signal, Storage } from "nsh";
-import { Workspace } from "nsp-native";
+import { computed, locale as nshSystemLocale, signal, Storage } from "nsh";
 
 export type LocalePreference = "system" | "zh" | "en";
 export type ResolvedLocale = "zh" | "en";
 
 const STORAGE_LOCALE = "nsp.locale.v1";
 
-function detectInitialSystemLocale(): ResolvedLocale {
+function parseLocaleTag(tag: string | null | undefined): ResolvedLocale {
+  const lower = (tag ?? "").trim().toLowerCase();
+  if (
+    lower === "zh" ||
+    lower.startsWith("zh-") ||
+    lower.startsWith("zh_") ||
+    lower.startsWith("cmn") ||
+    lower.startsWith("yue")
+  ) {
+    return "zh";
+  }
+  return "en";
+}
+
+type SystemLocaleDetector = () => ResolvedLocale;
+
+let customDetector: SystemLocaleDetector | null = null;
+
+function detectSystemLocaleNow(): ResolvedLocale {
+  if (customDetector) {
+    try {
+      return customDetector();
+    } catch {
+      // Fall through to NSH locale()
+    }
+  }
   try {
-    const detected = Workspace.systemLocale();
-    return detected === "zh" ? "zh" : "en";
+    return parseLocaleTag(nshSystemLocale());
   } catch {
     return "en";
   }
@@ -17,7 +40,12 @@ function detectInitialSystemLocale(): ResolvedLocale {
 
 class I18nStore {
   readonly preference = signal<LocalePreference>("system");
-  readonly systemLocale = signal<ResolvedLocale>(detectInitialSystemLocale());
+  readonly detectedOverride = signal<ResolvedLocale | null>(null);
+  readonly systemLocale = computed<ResolvedLocale>(() => {
+    const override = this.detectedOverride();
+    if (override) return override;
+    return parseLocaleTag(nshSystemLocale());
+  });
   readonly locale = computed<ResolvedLocale>(() => {
     const pref = this.preference();
     return pref === "system" ? this.systemLocale() : pref;
@@ -25,10 +53,18 @@ class I18nStore {
 
   private initialized = false;
 
+  /** Registers a native desktop locale detector (e.g. macOS AppleLanguages / NSP_LOCALE_OVERRIDE). */
+  registerSystemLocaleDetector(detector: SystemLocaleDetector): void {
+    customDetector = detector;
+    this.detectedOverride.set(detectSystemLocaleNow());
+  }
+
   async initialize(): Promise<void> {
     if (this.initialized) return;
     this.initialized = true;
-    this.systemLocale.set(detectInitialSystemLocale());
+    if (customDetector) {
+      this.detectedOverride.set(detectSystemLocaleNow());
+    }
     try {
       const saved = await Storage.getItem(STORAGE_LOCALE);
       if (saved === "system" || saved === "zh" || saved === "en") {

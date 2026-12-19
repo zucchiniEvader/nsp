@@ -4,7 +4,7 @@ export { CodeDiff } from "./CodeDiff";
 export { Collapsible } from "./Collapsible";
 export { Dialog } from "./Dialog";
 export { Field, SearchField } from "./Field";
-export { Icon, type IconName } from "./Icon";
+export { Icon, iconSvgMarkup, type IconName } from "./Icon";
 export { MarkdownView } from "./Markdown";
 export { ContextMenu, Menu, MenuItem, MenuSeparator } from "./Menu";
 export { animateLayout, MOTION, MOTION_CLASSES } from "./motion";

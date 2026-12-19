@@ -5,6 +5,7 @@ import { bi, i18n } from "../i18n";
 import { mcpStore } from "../store/mcp";
 import { runtimeStore } from "../store/runtime";
 import { sessionStore } from "../store/session";
+import { syncStore } from "../store/sync";
 import {
   Badge,
   Button,
@@ -21,8 +22,9 @@ import {
   type SelectItem,
 } from "../ui";
 import { ProvidersSettingsPanel } from "./ProvidersSettingsPanel";
+import { SyncSettingsPanel } from "./SyncSettingsPanel";
 
-export type SettingsTab = "general" | "providers" | "mcp" | "shortcuts";
+export type SettingsTab = "general" | "providers" | "mcp" | "sync" | "shortcuts";
 
 function thinkingLevelOptions(): SelectItem[] {
   const group = bi("Default thinking", "默认思考强度");
@@ -769,6 +771,7 @@ export function SettingsDialog(props: {
     if (open) {
       queueMicrotask(() => {
         void mcpStore.refresh();
+        void syncStore.refreshNetwork();
         void (async () => {
           await runtimeStore.refreshAllForSettings();
           syncPrefsFromStore();
@@ -895,6 +898,13 @@ export function SettingsDialog(props: {
     return count > 0 ? `MCP (${count})` : "MCP";
   };
 
+  const syncTabLabel = () => {
+    const count = syncStore.clients().length;
+    const base = bi("Mobile", "移动端");
+    if (count > 0) return `${base} (${count})`;
+    return syncStore.status().running ? `${base} •` : base;
+  };
+
   const updateBtnLabel = () => {
     const busy = runtimeStore.updatingTarget();
     if (busy === "self") return bi("Updating Pi…", "正在更新 Pi…");
@@ -911,8 +921,8 @@ export function SettingsDialog(props: {
       onOpenChange={props.onOpenChange}
       title={bi("Settings", "设置")}
       description={bi(
-        "Appearance, language, Pi runtime & updates, model providers, MCP servers, and shortcuts.",
-        "外观、语言、Pi 运行时与更新、模型提供商、MCP 服务与快捷键。",
+        "Appearance, language, Pi runtime, providers, MCP, mobile sync, and shortcuts.",
+        "外观、语言、Pi 运行时、模型商、MCP、移动端同步与快捷键。",
       )}
       width={640}
       height={520}
@@ -948,6 +958,13 @@ export function SettingsDialog(props: {
             selected={props.tab === "mcp"}
             testID="settings-tab-mcp"
             onSelect={() => props.onTabChange("mcp")}
+          />
+          <SegmentedItem
+            label={syncTabLabel()}
+            icon="smartphone"
+            selected={props.tab === "sync"}
+            testID="settings-tab-sync"
+            onSelect={() => props.onTabChange("sync")}
           />
           <SegmentedItem
             label={bi("Shortcuts", "快捷键")}
@@ -1450,6 +1467,10 @@ export function SettingsDialog(props: {
             <View class="pb-1">
               <McpSettingsPanel />
             </View>
+          </If>
+
+          <If when={props.tab === "sync"}>
+            <SyncSettingsPanel />
           </If>
 
           <If when={props.tab === "shortcuts"}>

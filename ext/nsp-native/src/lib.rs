@@ -14,6 +14,7 @@ mod providers;
 mod runtime;
 mod sessions;
 mod skills;
+mod sync_server;
 mod workspace;
 
 use nsh_core::prelude::*;
@@ -49,6 +50,10 @@ pub use skills::{
     BuiltinSkillInfo, CustomSkillMount, SkillActionResult, SkillDetail, SkillLocations,
     SkillRecord, Skills, SkillsSnapshot,
 };
+pub use sync_server::{
+    Sync, SyncClientInfo, SyncConfigRecord, SyncGateway, SyncNetworkInfo, SyncRequestEnvelope,
+    SyncServerStatus,
+};
 pub use workspace::{DirectoryInfo, PiBinaryInfo, Workspace};
 
 /// Exports native modules and classes to TSX (`import { ... } from "nsp-native"`).
@@ -66,5 +71,7 @@ fn native(registry: &mut Registry) {
         .module::<Memory>()
         .module::<Bot>()
         .module::<Skills>()
-        .class::<PiClient>();
+        .module::<Sync>()
+        .class::<PiClient>()
+        .class::<SyncGateway>();
 }
