@@ -1,0 +1,295 @@
+# Builds NSP Desktop (macOS, Windows, Linux) and NSP Mobile (Android APK)
+# when a version tag `v*` is pushed (or triggered manually via workflow_dispatch),
+# uploads all artifacts to a draft GitHub Release, generates SHA256SUMS.txt,
+# and publishes the release once every platform succeeds.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing version tag to build and release (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  NSH_VERSION: v0.10.1
+  TAG: ${{ inputs.tag || github.ref_name }}
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  prepare:
+    name: Prepare release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Validate tag matches nsh.json version
+        run: |
+          version="v$(jq -r .version nsh.json)"
+          if [[ "$TAG" != "$version" ]]; then
+            echo "::error::Tag $TAG does not match nsh.json version $version"
+            exit 1
+          fi
+
+      - name: Create draft release if missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            cat <<'NOTES' > /tmp/release-notes.md
+          ## NSP — Native Shell for Pi
+
+          A warm, native cross-platform desktop & mobile client for the [Pi coding agent](https://pi.dev/), built with [Longbridge Native Shell (`nsh`)](https://github.com/longbridge/nsh) and Rust directly over `pi --mode rpc`.
+
+          ### Highlights
+          - **Direct Native Pi RPC**: Collapsed intermediate thinking & tool calls, per-turn Fork / Undo / Redo, slash commands, steer/follow-up queues, and multimodal image paste (`⌘V`) & drag-and-drop.
+          - **Unified Right Workspace**: Animated Files preview, live Git Changes diff viewer (`Unified` / `Split`), and session-scoped HTML/SVG/PDF/Markdown Artifacts.
+          - **Always-On Bot & Cross-Project Memory**: Zero-token sleep, built-in recurring/one-shot schedules, Memory Dreaming, cross-project history queries, and background project session dispatch.
+          - **Menu Bar Resident & Smart Push**: Close-to-tray background mode, native OS notifications, plus Bark, ntfy, DingTalk (HMAC-SHA256) and Webhook push alerts.
+          - **Parallel Active Tasks Strip**: Auto-hiding top sidebar strip pinning waiting approvals (`ask_user_question`) and running background tasks.
+          - **Official MCP, Plugins & Skills**: Global & project MCP config with hot-reload, Pi plugin marketplace, and `~/.agents/skills` management.
+          - **Native Mobile Companion (iOS / Android)**: Direct WebSocket sync over Tailscale, LAN, or HTTPS via QR / `nsp://` pairing.
+
+          ### Platform Notes
+          - **macOS (Apple Silicon)**: This build is ad-hoc signed (`--sign -`). On first launch after dragging `NSP.app` to `/Applications`, clear macOS quarantine once:
+            ```sh
+            xattr -cr /Applications/NSP.app
+            ```
+          - **Android**: Install the `.apk` directly, then pair with NSP Desktop (`Settings → Mobile` → scan QR over Tailscale / LAN).
+          - **iOS**: Build & sign from `mobile/` with your Apple Development profile (see [README](https://github.com/zucchiniEvader/nsp#mobile-companion)).
+
+          **Release Page:** https://zucchinievader.github.io/nsp/
+          NOTES
+            gh release create "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --draft \
+              --verify-tag \
+              --title "NSP ${TAG#v}" \
+              --notes-file /tmp/release-notes.md
+          fi
+
+  build-macos:
+    name: Build macOS (arm64)
+    needs: prepare
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install nsh ${{ env.NSH_VERSION }}
+        run: |
+          NSH_VERSION="$NSH_VERSION" curl -fsSL "https://github.com/longbridge/nsh/releases/download/${NSH_VERSION}/install.sh" | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Verify nsh
+        run: nsh --version
+
+      - name: Package macOS .app
+        run: nsh package --target macos --arch arm64 --sign - -o dist -v
+
+      - name: Create DMG and ZIP archives
+        run: |
+          mkdir -p release-assets dmg-stage
+          cp -R dist/NSP.app dmg-stage/NSP.app
+          ln -s /Applications dmg-stage/Applications
+          hdiutil create \
+            -volname "NSP" \
+            -srcfolder dmg-stage \
+            -ov \
+            -format UDZO \
+            "release-assets/NSP-${TAG}-macos-arm64.dmg"
+          ditto -c -k --sequesterRsrc --keepParent dist/NSP.app "release-assets/NSP-${TAG}-macos-arm64.zip"
+          ls -lh release-assets
+
+      - name: Upload macOS assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$TAG" \
+            "release-assets/NSP-${TAG}-macos-arm64.dmg" \
+            "release-assets/NSP-${TAG}-macos-arm64.zip" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+
+  build-windows:
+    name: Build Windows (x86_64)
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      RUST_MIN_STACK: "268435456"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install nsh ${{ env.NSH_VERSION }}
+        shell: pwsh
+        run: |
+          $env:NSH_VERSION = "${{ env.NSH_VERSION }}"
+          irm "https://github.com/longbridge/nsh/releases/download/${{ env.NSH_VERSION }}/install.ps1" | iex
+          $nshBin = Join-Path $env:LOCALAPPDATA "nsh\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $nshBin
+
+      - name: Verify nsh
+        shell: pwsh
+        run: nsh --version
+
+      - name: Package Windows app
+        shell: pwsh
+        run: |
+          nsh package --target windows -o dist -v
+          Get-ChildItem -Recurse dist
+
+      - name: Prepare Windows ZIP archive
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $outZip = "release-assets/NSP-${{ env.TAG }}-windows-x86_64.zip"
+          $existingZip = Get-ChildItem -Path dist -Filter "*.zip" | Select-Object -First 1
+          if ($existingZip) {
+            Copy-Item $existingZip.FullName $outZip
+          } else {
+            Compress-Archive -Path dist\* -DestinationPath $outZip -Force
+          }
+          Get-ChildItem release-assets
+
+      - name: Upload Windows asset
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ env.TAG }}" "release-assets/NSP-${{ env.TAG }}-windows-x86_64.zip" --repo "${{ github.repository }}" --clobber
+
+  build-linux:
+    name: Build Linux (x86_64)
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Install GTK 4 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install nsh ${{ env.NSH_VERSION }}
+        run: |
+          NSH_VERSION="$NSH_VERSION" curl -fsSL "https://github.com/longbridge/nsh/releases/download/${NSH_VERSION}/install.sh" | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Verify nsh
+        run: nsh --version
+
+      - name: Package Linux (.deb & .tar.gz)
+        run: |
+          nsh package --target linux --format deb -o dist -v
+          ls -la dist
+
+      - name: Prepare and upload Linux assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p release-assets
+          assets=()
+          deb_file=$(find dist -maxdepth 1 -name '*.deb' | head -n 1 || true)
+          if [[ -n "$deb_file" ]]; then
+            cp "$deb_file" "release-assets/NSP-${TAG}-linux-x86_64.deb"
+            assets+=("release-assets/NSP-${TAG}-linux-x86_64.deb")
+          fi
+          tgz_file=$(find dist -maxdepth 1 -name '*.tar.gz' | head -n 1 || true)
+          if [[ -n "$tgz_file" ]]; then
+            cp "$tgz_file" "release-assets/NSP-${TAG}-linux-x86_64.tar.gz"
+            assets+=("release-assets/NSP-${TAG}-linux-x86_64.tar.gz")
+          fi
+          if [[ ${#assets[@]} -eq 0 ]]; then
+            echo "::error::No Linux package artifacts found in dist/"
+            exit 1
+          fi
+          ls -lh release-assets
+          gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+
+  build-android:
+    name: Build Android Companion (APK)
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure Android SDK platform 35 is installed
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then
+            sdkmanager=$(ls "$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager* | head -n 1)
+            yes | "$sdkmanager" "platforms;android-35" >/dev/null || true
+          fi
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+
+      - name: Install nsh ${{ env.NSH_VERSION }}
+        run: |
+          NSH_VERSION="$NSH_VERSION" curl -fsSL "https://github.com/longbridge/nsh/releases/download/${NSH_VERSION}/install.sh" | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Package Android APK
+        run: |
+          nsh package --target android -o mobile/dist mobile -v
+          ls -lh mobile/dist
+
+      - name: Upload Android APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p release-assets
+          apk_file=$(find mobile/dist -maxdepth 2 -name '*.apk' | head -n 1 || true)
+          if [[ -z "$apk_file" ]]; then
+            echo "::error::No APK artifact found in mobile/dist/"
+            exit 1
+          fi
+          cp "$apk_file" "release-assets/NSP-${TAG}-android.apk"
+          ls -lh release-assets
+          gh release upload "$TAG" "release-assets/NSP-${TAG}-android.apk" --repo "$GITHUB_REPOSITORY" --clobber
+
+  publish:
+    name: Publish release
+    needs: [prepare, build-macos, build-windows, build-linux, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate SHA256SUMS.txt and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p checksums
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir checksums --clobber
+          rm -f checksums/SHA256SUMS.txt
+          (cd checksums && sha256sum * > SHA256SUMS.txt)
+          cat checksums/SHA256SUMS.txt
+          gh release upload "$TAG" checksums/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

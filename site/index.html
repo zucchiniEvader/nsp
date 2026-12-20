@@ -1128,6 +1128,7 @@ nsh package --target ios-simulator --run mobile</code></pre>
     macos: [[/\.dmg$/i, "macOS (.dmg)"], [/macos.*\.zip$|darwin.*\.zip$|\.app\.tar\.gz$/i, "macOS (.zip)"]],
     windows: [[/\.exe$|\.msi$|\.msix$/i, "Windows Installer"], [/win.*\.zip$/i, "Windows (.zip)"]],
     linux: [[/\.AppImage$/i, "AppImage"], [/\.deb$/i, ".deb"], [/linux.*\.tar\.gz$/i, ".tar.gz"]],
+    mobile: [[/\.apk$/i, "Android (.apk)"]],
   };
   const osLabel = { macos: "macOS", windows: "Windows", linux: "Linux" };
 
@@ -1166,6 +1167,7 @@ nsh package --target ios-simulator --run mobile</code></pre>
           if (hit) matched.push([hit, label]);
         }
         if (!matched.length) continue;
+        const preserveMobileGuide = osKey === "mobile" ? box.innerHTML : "";
         box.innerHTML = "";
         for (const [asset, label] of matched) {
           const a = document.createElement("a");
@@ -1173,6 +1175,9 @@ nsh package --target ios-simulator --run mobile</code></pre>
           const mb = (asset.size / 1048576).toFixed(0);
           a.textContent = `${label} · ${mb} MB`;
           box.appendChild(a);
+        }
+        if (preserveMobileGuide) {
+          box.insertAdjacentHTML("beforeend", preserveMobileGuide);
         }
         if (osKey === detectedOs) {
           const btn = document.getElementById("download-button");
