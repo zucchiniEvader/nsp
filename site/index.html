@@ -1,0 +1,1193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>NSP — Native Shell for Pi</title>
+<meta name="description" content="A warm, native cross-platform desktop and mobile client for the Pi coding agent. Built with Longbridge Native Shell (nsh) and Rust over pi --mode rpc.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="NSP — Native Shell for Pi">
+<meta property="og:description" content="Native desktop & mobile workspace for Pi: Always-On Bot, cross-project Memory, unified Files/Changes/Artifacts, Menu Bar resident mode, and Tailscale Mobile Sync.">
+<meta property="og:url" content="https://zucchinievader.github.io/nsp/">
+<meta property="og:image" content="https://zucchinievader.github.io/nsp/screenshot-light.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<script>
+try {
+  var saved = localStorage.getItem("nsp-site-lang");
+  var lang = saved === "zh" || saved === "en"
+    ? saved
+    : ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en");
+  document.documentElement.dataset.lang = lang;
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+} catch (_) {
+  document.documentElement.dataset.lang = "en";
+}
+</script>
+<style>
+:root {
+  color-scheme: light dark;
+
+  /* Raw Warm Craft palette aligned with NSP theme.json */
+  --bg-light: #faf9f6;
+  --bg-dark: #171614;
+  --surface-light: #ffffff;
+  --surface-dark: #1d1b18;
+  --subtle-light: #f4f2ed;
+  --subtle-dark: #131210;
+  --elevated-light: #ffffff;
+  --elevated-dark: #25221e;
+
+  --ink-light: #1f1d1a;
+  --ink-dark: #f3efea;
+  --muted-light: #6e685f;
+  --muted-dark: #a7a096;
+  --subtle-fg-light: #918a80;
+  --subtle-fg-dark: #7c766d;
+
+  --border-light: #e6e2da;
+  --border-dark: #2e2b26;
+  --border-strong-light: #d4cfc6;
+  --border-strong-dark: #423e38;
+
+  --primary-light: #2b2622;
+  --primary-dark: #efeae2;
+  --primary-fg-light: #faf9f6;
+  --primary-fg-dark: #191714;
+
+  --accent-light: #e06526;
+  --accent-dark: #f08046;
+  --accent-soft-light: #fdf1e9;
+  --accent-soft-dark: #2d1e15;
+
+  --code-bg-light: #f5f3ee;
+  --code-bg-dark: #1a1816;
+
+  --shadow-light: 0 28px 72px -28px rgba(31, 29, 26, 0.22), 0 4px 16px -4px rgba(31, 29, 26, 0.08);
+  --shadow-dark: 0 32px 84px -24px rgba(0, 0, 0, 0.72), 0 4px 16px -4px rgba(0, 0, 0, 0.45);
+  --header-bg-light: rgba(250, 249, 246, 0.84);
+  --header-bg-dark: rgba(23, 22, 20, 0.84);
+
+  /* Resolved tokens (fallback for browsers without light-dark()) */
+  --bg: var(--bg-light);
+  --surface: var(--surface-light);
+  --subtle: var(--subtle-light);
+  --elevated: var(--elevated-light);
+  --ink: var(--ink-light);
+  --muted: var(--muted-light);
+  --subtle-fg: var(--subtle-fg-light);
+  --border: var(--border-light);
+  --border-strong: var(--border-strong-light);
+  --primary: var(--primary-light);
+  --primary-fg: var(--primary-fg-light);
+  --accent: var(--accent-light);
+  --accent-soft: var(--accent-soft-light);
+  --code-bg: var(--code-bg-light);
+  --shadow: var(--shadow-light);
+  --header-bg: var(--header-bg-light);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  accent-color: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--bg-dark);
+    --surface: var(--surface-dark);
+    --subtle: var(--subtle-dark);
+    --elevated: var(--elevated-dark);
+    --ink: var(--ink-dark);
+    --muted: var(--muted-dark);
+    --subtle-fg: var(--subtle-fg-dark);
+    --border: var(--border-dark);
+    --border-strong: var(--border-strong-dark);
+    --primary: var(--primary-dark);
+    --primary-fg: var(--primary-fg-dark);
+    --accent: var(--accent-dark);
+    --accent-soft: var(--accent-soft-dark);
+    --code-bg: var(--code-bg-dark);
+    --shadow: var(--shadow-dark);
+    --header-bg: var(--header-bg-dark);
+  }
+}
+
+@supports (color: light-dark(white, black)) {
+  :root {
+    --bg: light-dark(var(--bg-light), var(--bg-dark));
+    --surface: light-dark(var(--surface-light), var(--surface-dark));
+    --subtle: light-dark(var(--subtle-light), var(--subtle-dark));
+    --elevated: light-dark(var(--elevated-light), var(--elevated-dark));
+    --ink: light-dark(var(--ink-light), var(--ink-dark));
+    --muted: light-dark(var(--muted-light), var(--muted-dark));
+    --subtle-fg: light-dark(var(--subtle-fg-light), var(--subtle-fg-dark));
+    --border: light-dark(var(--border-light), var(--border-dark));
+    --border-strong: light-dark(var(--border-strong-light), var(--border-strong-dark));
+    --primary: light-dark(var(--primary-light), var(--primary-dark));
+    --primary-fg: light-dark(var(--primary-fg-light), var(--primary-fg-dark));
+    --accent: light-dark(var(--accent-light), var(--accent-dark));
+    --accent-soft: light-dark(var(--accent-soft-light), var(--accent-soft-dark));
+    --code-bg: light-dark(var(--code-bg-light), var(--code-bg-dark));
+    --header-bg: light-dark(var(--header-bg-light), var(--header-bg-dark));
+  }
+}
+
+* { box-sizing: border-box; }
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.6 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Language visibility */
+html[data-lang="en"] .zh { display: none !important; }
+html[data-lang="zh"] .en { display: none !important; }
+
+a { color: inherit; }
+img { max-width: 100%; }
+code, pre { font-family: var(--font-mono); }
+
+.wrap {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+/* Header */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--header-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border);
+}
+.site-header .inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 60px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 0.08em;
+}
+.brand img {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: block;
+}
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  font-size: 14px;
+}
+.nav a {
+  color: var(--muted);
+  text-decoration: none;
+  transition: color 120ms ease;
+}
+.nav a:hover,
+.nav a:focus-visible {
+  color: var(--ink);
+}
+.nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lang-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font: 500 13px/1 var(--font-sans);
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+.lang-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+.lang-btn:focus-visible,
+.btn:focus-visible,
+.copy-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Hero */
+.hero {
+  padding: 64px 0 24px;
+  text-align: center;
+}
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+.eyebrow-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.hero h1 {
+  margin: 22px auto 16px;
+  max-width: 780px;
+  font-size: clamp(34px, 5.6vw, 58px);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+}
+.hero h1 em {
+  font-style: normal;
+  color: var(--accent);
+}
+.lede {
+  margin: 0 auto 30px;
+  max-width: 650px;
+  font-size: clamp(16px, 2vw, 19px);
+  line-height: 1.62;
+  color: var(--muted);
+}
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 999px;
+  font: 600 14.5px/1 var(--font-sans);
+  text-decoration: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: opacity 120ms ease, background 120ms ease, border-color 120ms ease;
+}
+.btn svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.btn.primary {
+  background: var(--primary);
+  color: var(--primary-fg);
+}
+.btn.primary:hover { opacity: 0.9; }
+.btn.secondary {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+.btn.secondary:hover {
+  background: var(--subtle);
+}
+.hero-meta {
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--subtle-fg);
+  min-height: 20px;
+}
+
+.hero-shot {
+  margin: 40px auto 0;
+  max-width: 1080px;
+}
+.window-frame {
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  background: var(--surface);
+}
+.window-frame img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* Sections */
+section {
+  padding: 88px 0 0;
+}
+.section-head {
+  text-align: center;
+  max-width: 640px;
+  margin: 0 auto 40px;
+}
+.section-kicker {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 10px;
+}
+h2 {
+  margin: 0 0 10px;
+  font-size: clamp(26px, 3.6vw, 36px);
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+}
+.sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+/* Feature grid */
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.card-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+}
+.card-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.card h3 {
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.card p {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* Spotlights */
+.spotlight {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 36px;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  padding: 36px;
+}
+.spotlight.mobile-spotlight {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+}
+.spotlight-copy h2 {
+  text-align: left;
+  font-size: clamp(24px, 3vw, 32px);
+}
+.spotlight-copy p {
+  margin: 12px 0 18px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.bullet-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.bullet-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 14.5px;
+  color: var(--ink);
+}
+.bullet-list li::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex: none;
+  transform: translateY(-2px);
+}
+
+.phone-stage {
+  display: flex;
+  justify-content: center;
+}
+.phone-frame {
+  width: min(296px, 100%);
+  border-radius: 30px;
+  padding: 10px;
+  background: var(--subtle);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow);
+}
+.phone-frame img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 22px;
+  border: 1px solid var(--border);
+}
+
+/* Platforms & Install */
+.platforms {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 24px;
+}
+.platform-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.platform-card h3 {
+  margin: 0;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pill-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--subtle);
+  border: 1px solid var(--border);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.platform-card p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--muted);
+  flex: 1;
+}
+.platform-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.platform-files a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: var(--subtle);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.platform-files a:hover {
+  border-color: var(--border-strong);
+  background: var(--accent-soft);
+}
+
+/* Code blocks with accessible copy buttons */
+.code-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.code-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--subtle);
+  font-size: 13px;
+  font-weight: 600;
+}
+.copyable {
+  position: relative;
+  flex: 1;
+  background: var(--code-bg);
+}
+.copyable pre {
+  margin: 0;
+  padding: 16px 52px 16px 16px;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink);
+}
+.copy {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-end: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.copy-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 30px;
+  min-block-size: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+.copy-button:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+.copy-button svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+.copy-button .icon-check { display: none; }
+.copy-button[data-copied] .icon-copy { display: none; }
+.copy-button[data-copied] .icon-check { display: block; color: var(--accent); }
+.copy .tip {
+  position: absolute;
+  inset-inline-end: calc(100% + 6px);
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font: 500 12px/1 var(--font-sans);
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--primary);
+  color: var(--primary-fg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+.copy-button[data-copied] + .tip,
+.copy-button[data-failed] + .tip {
+  opacity: 1;
+}
+
+/* Decorative scroll reveal via native CSS View Timelines (progressive enhancement) */
+@media (prefers-reduced-motion: no-preference) {
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    @keyframes nsp-reveal {
+      from {
+        opacity: 0.15;
+        transform: translateY(18px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .reveal {
+      animation: nsp-reveal auto ease-out both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 32%;
+    }
+  }
+}
+
+/* Footer */
+footer {
+  margin-top: 96px;
+  border-top: 1px solid var(--border);
+  padding: 32px 0 52px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.footer-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.footer-brand img {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+}
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+.footer-links a {
+  text-decoration: none;
+  color: var(--muted);
+}
+.footer-links a:hover { color: var(--ink); }
+
+/* Responsive */
+@media (max-width: 960px) {
+  .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .platforms { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .spotlight,
+  .spotlight.mobile-spotlight {
+    grid-template-columns: 1fr;
+    padding: 26px;
+  }
+  .code-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .wrap { padding: 0 16px; }
+  .nav { display: none; }
+  .hero { padding-top: 40px; }
+  .feature-grid,
+  .platforms { grid-template-columns: 1fr; }
+  section { padding-top: 64px; }
+}
+</style>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap inner">
+    <a class="brand" href="#top" aria-label="NSP Home">
+      <img src="icon.png" alt="" width="28" height="28">
+      <span>NSP</span>
+    </a>
+
+    <nav class="nav" aria-label="Primary">
+      <a href="#features"><span class="en">Features</span><span class="zh">核心特性</span></a>
+      <a href="#bot"><span class="en">Always-On Bot</span><span class="zh">常驻 Bot</span></a>
+      <a href="#mobile"><span class="en">Mobile Sync</span><span class="zh">移动端同步</span></a>
+      <a href="#install"><span class="en">Install</span><span class="zh">安装与构建</span></a>
+      <a href="https://github.com/zucchiniEvader/nsp" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+
+    <div class="nav-actions">
+      <button type="button" class="lang-btn" id="lang-toggle" aria-label="Switch language">
+        <span class="en">中文</span>
+        <span class="zh">EN</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <!-- Hero -->
+  <div class="wrap hero">
+    <span class="eyebrow">
+      <span class="eyebrow-dot" aria-hidden="true"></span>
+      <span class="en">Native Shell for Pi · macOS · Windows · Linux · iOS · Android</span>
+      <span class="zh">Pi 原生工作台 · macOS · Windows · Linux · iOS · Android</span>
+    </span>
+
+    <h1>
+      <span class="en">A warm, native home for <em>Pi</em>.</span>
+      <span class="zh">为 <em>Pi</em> 打造的原生桌面与移动工作台。</span>
+    </h1>
+
+    <p class="lede">
+      <span class="en">Built with Longbridge Native Shell (<code>nsh</code>) and Rust directly over <code>pi --mode rpc</code>. Fast, lightweight, zero Electron — with an Always-On Bot, cross-project Memory, unified file &amp; diff inspection, and real-time Tailscale Mobile Sync.</span>
+      <span class="zh">基于 Longbridge Native Shell（<code>nsh</code>）与 Rust 原生驱动 <code>pi --mode rpc</code>，告别 Electron 臃肿——集成常驻 Bot、跨项目记忆、文件/变更/成果右侧工作台、菜单栏常驻提醒与 Tailscale 移动端实时同步。</span>
+    </p>
+
+    <div class="cta">
+      <a id="download-button" class="btn primary" href="#install">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span id="download-label-en" class="en">Get Started</span>
+        <span id="download-label-zh" class="zh">获取与安装</span>
+      </a>
+      <a class="btn secondary" href="https://github.com/zucchiniEvader/nsp" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.66-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.25 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.49 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.22.7.83.58A12 12 0 0 0 12 .5Z"/></svg>
+        <span class="en">View on GitHub</span>
+        <span class="zh">查看 GitHub 仓库</span>
+      </a>
+    </div>
+
+    <p class="hero-meta" id="release-meta">
+      <span class="en">MIT open source · Works with your local <code>pi</code> CLI</span>
+      <span class="zh">MIT 开源协议 · 直接驱动本机 <code>pi</code> CLI</span>
+    </p>
+
+    <div class="hero-shot">
+      <div class="window-frame">
+        <picture>
+          <source srcset="screenshot-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="screenshot-light.png" alt="NSP desktop workspace showing sidebar projects, streaming Pi chat with collapsed tool calls, and unified right panel" width="1280" height="800" fetchpriority="high">
+        </picture>
+      </div>
+    </div>
+  </div>
+
+  <!-- Core Features -->
+  <section id="features" class="reveal">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="section-kicker"><span class="en">Desktop-First Craft</span><span class="zh">桌面优先体验</span></span>
+        <h2>
+          <span class="en">Everything Pi can do, in one calm interface</span>
+          <span class="zh">把 Pi 的全部能力，收进克制温暖的原生界面</span>
+        </h2>
+        <p class="sub">
+          <span class="en">Native platform rendering, Rust concurrency, and thoughtful details that stay quiet until you need them.</span>
+          <span class="zh">原生系统渲染 + Rust 并发底座，没有干扰视线的多余装饰，只在关键节点出现。</span>
+        </p>
+      </div>
+
+      <div class="feature-grid">
+        <article class="card">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          </div>
+          <h3><span class="en">Native Pi RPC &amp; Multimodal Input</span><span class="zh">原生 Pi RPC 与多模态输入</span></h3>
+          <p>
+            <span class="en">Long-lived Rust bridge to <code>pi --mode rpc</code> with collapsed intermediate thinking &amp; tool cards, per-turn Fork/Undo, slash commands, steer/follow-up queues, and ⌘V screenshot paste or drag-and-drop images.</span>
+            <span class="zh">Rust 原生直连 <code>pi --mode rpc</code>，中间态思考与工具调用默认折叠、按轮次 Fork 与 Undo、斜杠命令、实时引导队列，支持 ⌘V 粘贴截图与拖入图片。</span>
+          </p>
+        </article>
+
+        <article class="card">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+          </div>
+          <h3><span class="en">Unified Right Workspace</span><span class="zh">一体化右侧工作台</span></h3>
+          <p>
+            <span class="en">Browse workspace files with instant search and syntax/Markdown/PDF preview, inspect live Git diffs (unified or split), and preview session-scoped HTML/SVG/PDF Artifacts side-by-side.</span>
+            <span class="zh">集成只读文件树与全文检索、实时 Git Changes Diff 视图（Unified / Split），以及按会话隔离的 HTML/PDF/SVG/Markdown 成果预览，丝滑展开折叠。</span>
+          </p>
+        </article>
+
+        <article class="card">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          </div>
+          <h3><span class="en">Menu Bar Resident &amp; Smart Push</span><span class="zh">菜单栏常驻与关键节点推送</span></h3>
+          <p>
+            <span class="en">Close the window to keep Bot timers and Mobile Sync running in the macOS menu bar with live status counts. Receive OS banners or Bark, ntfy, DingTalk (HMAC-SHA256) and Webhook push alerts.</span>
+            <span class="zh">关闭窗口自动常驻顶部菜单栏并实时显示等待/运行计数，保持定时任务与移动端同步在线；关键确认与长任务完成支持系统通知及 Bark / ntfy / 钉钉加签 / Webhook 推送。</span>
+          </p>
+        </article>
+
+        <article class="card">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"/><path d="M12 18v4"/><path d="M4.93 4.93l2.83 2.83"/><path d="M16.24 16.24l2.83 2.83"/><path d="M2 12h4"/><path d="M18 12h4"/><path d="M4.93 19.07l2.83-2.83"/><path d="M16.24 7.76l2.83-2.83"/></svg>
+          </div>
+          <h3><span class="en">Parallel Active Tasks Strip</span><span class="zh">多任务并行置顶状态条</span></h3>
+          <p>
+            <span class="en">Stays completely hidden when idle. Automatically surfaces waiting <code>ask_user_question</code> approvals and running sessions or background dispatches right at the top of the sidebar for one-click jumping.</span>
+            <span class="zh">空闲时零占位完全隐藏；一旦出现待确认交互（<code>ask_user_question</code>）、运行中会话或后台派单，立即置顶在侧边栏顶部，一键直达现场。</span>
+          </p>
+        </article>
+
+        <article class="card">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+          </div>
+          <h3><span class="en">Official MCP, Plugins &amp; Skills</span><span class="zh">官方 MCP、插件与技能管理</span></h3>
+          <p>
+            <span class="en">Configure global and project MCP servers (stdio &amp; HTTP) with hot-reload, browse and install Pi packages from the catalog, and manage external <code>~/.agents/skills</code> alongside built-in skills.</span>
+            <span class="zh">可视化配置全局与项目级官方 MCP（stdio / HTTP）并支持热加载，内置 Pi 插件市场搜索安装，统一管理 <code>~/.agents/skills</code> 与内建技能。</span>
+          </p>
+        </article>
+
+        <article class="card">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          </div>
+          <h3><span class="en">Guided Setup &amp; Bilingual UI</span><span class="zh">一键引导与原生中英双语</span></h3>
+          <p>
+            <span class="en">Detects your Pi CLI on launch with in-app install &amp; updates, manages API key providers cleanly in Settings, and adapts seamlessly to Light/Dark mode and English/Chinese system preferences.</span>
+            <span class="zh">启动自动检测 Pi 环境并支持应用内安装与更新，内置主流模型 Provider API Key 配置，全面适配浅色/深色外观与系统语言自动切换。</span>
+          </p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Spotlight 1: Always-On Bot -->
+  <section id="bot" class="reveal">
+    <div class="wrap">
+      <div class="spotlight">
+        <div class="spotlight-copy">
+          <span class="section-kicker"><span class="en">Always-On Assistant</span><span class="zh">常驻跨项目助手</span></span>
+          <h2>
+            <span class="en">Sleeps at zero tokens. Wakes when it matters.</span>
+            <span class="zh">空闲零 Token 休眠，关键时刻自动唤醒。</span>
+          </h2>
+          <p>
+            <span class="en">NSP includes a single persistent Always-On Bot that spans every project you work on — complete with shared Memory, scheduled runs, and background task delegation.</span>
+            <span class="zh">独立于单项目会话之外的常驻 Bot，沉淀跨项目长期记忆、运行定时巡检，并能替你在任意项目后台派发新会话。</span>
+          </p>
+          <ul class="bullet-list">
+            <li><span class="en">Cross-project Global &amp; Project Memory with Dreaming consolidation</span><span class="zh">跨项目 Global &amp; Project 分层记忆与 Dreaming 自动整理</span></li>
+            <li><span class="en">Built-in recurring &amp; one-shot schedules running in isolated processes</span><span class="zh">内置周期/单次定时器，在隔离进程中执行并将报告投递到时间线</span></li>
+            <li><span class="en">Query history across all projects &amp; dispatch background coding sessions</span><span class="zh">可检索所有项目会话历史，并向指定项目静默派发后台编码任务</span></li>
+          </ul>
+        </div>
+
+        <div class="window-frame">
+          <picture>
+            <source srcset="screenshot-bot-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="screenshot-bot-light.png" alt="NSP Always-On Bot view with Timeline, Schedules, Activity, and Memory tabs" width="1240" height="780" loading="lazy">
+          </picture>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Spotlight 2: Native Mobile Sync -->
+  <section id="mobile" class="reveal">
+    <div class="wrap">
+      <div class="spotlight mobile-spotlight">
+        <div class="spotlight-copy">
+          <span class="section-kicker"><span class="en">iOS &amp; Android Companion</span><span class="zh">iOS / Android 伴随客户端</span></span>
+          <h2>
+            <span class="en">Approve and steer Pi from your phone.</span>
+            <span class="zh">离开工位，也能在手机上审批与续聊。</span>
+          </h2>
+          <p>
+            <span class="en">Enable the built-in Rust Sync Server in Desktop Settings, scan the QR code over Tailscale, LAN, or HTTPS, and stay connected to your Bot and coding sessions in real time.</span>
+            <span class="zh">在桌面端设置里开启内置 Rust 同步服务，扫码即可通过 Tailscale、局域网或 HTTPS 加密直连，实时查看会话、切换模型与审批确认卡片。</span>
+          </p>
+          <ul class="bullet-list">
+            <li><span class="en">Zero cloud relay — direct WebSocket sync to your own machine</span><span class="zh">无第三方云中转，点对点 WebSocket 直连你自己的桌面宿主机</span></li>
+            <li><span class="en">Instant QR &amp; <code>nsp://</code> deep-link pairing with auto endpoint discovery</span><span class="zh">自动识别 Tailscale IP / MagicDNS 与局域网地址，扫码一键配对</span></li>
+            <li><span class="en">Answer <code>ask_user_question</code> prompts, steer runs, and chat with Bot anywhere</span><span class="zh">手机端直接完成 <code>ask_user_question</code> 审批、切换模型并与常驻 Bot 对话</span></li>
+          </ul>
+        </div>
+
+        <div class="phone-stage">
+          <div class="phone-frame">
+            <picture>
+              <source srcset="screenshot-mobile-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="screenshot-mobile-light.png" alt="NSP Mobile companion app synced with NSP Desktop showing pinned Needs Input and Running sessions" width="393" height="820" loading="lazy">
+            </picture>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Install & Downloads -->
+  <section id="install" class="reveal">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="section-kicker"><span class="en">Download &amp; Build</span><span class="zh">下载与构建</span></span>
+        <h2>
+          <span class="en">Ready to run on your machine</span>
+          <span class="zh">几条命令即可在本地运行或打包</span>
+        </h2>
+        <p class="sub" id="release-line">
+          <span class="en">Requires <code>pi</code> CLI and <code>nsh</code> (Longbridge Native Shell) to build from source, or grab a prebuilt release when available.</span>
+          <span class="zh">源码运行与打包需本机安装 <code>pi</code> CLI 与 Longbridge <code>nsh</code>；发布预编译包后此处将自动显示下载链接。</span>
+        </p>
+      </div>
+
+      <div class="platforms">
+        <div class="platform-card">
+          <h3>macOS <span class="pill-tag">AppKit</span></h3>
+          <p><span class="en">Native macOS app with Menu Bar resident mode, Notifications, and Apple Silicon support.</span><span class="zh">原生 AppKit 桌面应用，支持顶部菜单栏常驻、原生通知与 Apple Silicon。</span></p>
+          <div class="platform-files" data-os="macos">
+            <a href="https://github.com/zucchiniEvader/nsp/releases" target="_blank" rel="noopener"><span class="en">Releases</span><span class="zh">查看发布</span></a>
+          </div>
+        </div>
+
+        <div class="platform-card">
+          <h3>Windows <span class="pill-tag">Win32</span></h3>
+          <p><span class="en">Native Windows desktop shell with system tray support and direct Pi RPC bridge.</span><span class="zh">原生 Windows 桌面客户端，支持系统托盘常驻与本地 Pi RPC 直连。</span></p>
+          <div class="platform-files" data-os="windows">
+            <a href="https://github.com/zucchiniEvader/nsp/releases" target="_blank" rel="noopener"><span class="en">Releases</span><span class="zh">查看发布</span></a>
+          </div>
+        </div>
+
+        <div class="platform-card">
+          <h3>Linux <span class="pill-tag">GTK</span></h3>
+          <p><span class="en">Lightweight native GTK shell packaged via <code>nsh package --target linux</code>.</span><span class="zh">轻量级原生 GTK 桌面客户端，可通过 <code>nsh package --target linux</code> 打包。</span></p>
+          <div class="platform-files" data-os="linux">
+            <a href="https://github.com/zucchiniEvader/nsp/releases" target="_blank" rel="noopener"><span class="en">Releases</span><span class="zh">查看发布</span></a>
+          </div>
+        </div>
+
+        <div class="platform-card">
+          <h3><span class="en">iOS &amp; Android</span><span class="zh">iOS / Android</span> <span class="pill-tag">Mobile</span></h3>
+          <p><span class="en">Native companion app inside <code>mobile/</code> synced to Desktop over Tailscale or LAN.</span><span class="zh">位于 <code>mobile/</code> 目录的原生移动端伴随应用，通过 Tailscale 或局域网同步桌面端。</span></p>
+          <div class="platform-files" data-os="mobile">
+            <a href="https://github.com/zucchiniEvader/nsp#mobile-companion" target="_blank" rel="noopener"><span class="en">Build Guide</span><span class="zh">打包指南</span></a>
+          </div>
+        </div>
+      </div>
+
+      <div class="code-grid">
+        <div class="code-card">
+          <div class="code-head">
+            <span><span class="en">Run from source</span><span class="zh">从源码运行桌面端</span></span>
+          </div>
+          <div class="copyable">
+            <span class="copy">
+              <button type="button" class="copy-button" command="--copy" commandfor="cmd-run" aria-label="Copy run commands">
+                <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+              </button>
+              <span class="tip" role="status"></span>
+            </span>
+            <pre><code id="cmd-run">git clone https://github.com/zucchiniEvader/nsp.git
+cd nsp
+nsh run</code></pre>
+          </div>
+        </div>
+
+        <div class="code-card">
+          <div class="code-head">
+            <span><span class="en">Package standalone macOS .app</span><span class="zh">打包独立 macOS 应用（支持原生通知）</span></span>
+          </div>
+          <div class="copyable">
+            <span class="copy">
+              <button type="button" class="copy-button" command="--copy" commandfor="cmd-pkg" aria-label="Copy package commands">
+                <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+              </button>
+              <span class="tip" role="status"></span>
+            </span>
+            <pre><code id="cmd-pkg">nsh package --target macos --sign - -o dist --run
+# Mobile companion (iOS simulator):
+nsh package --target ios-simulator --run mobile</code></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap footer-inner">
+    <div class="footer-brand">
+      <img src="favicon.png" alt="" width="22" height="22">
+      <span>NSP · MIT License</span>
+    </div>
+    <nav class="footer-links" aria-label="Footer">
+      <a href="https://github.com/zucchiniEvader/nsp" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/zucchiniEvader/nsp/releases" target="_blank" rel="noopener"><span class="en">Releases</span><span class="zh">版本发布</span></a>
+      <a href="https://github.com/zucchiniEvader/nsp/issues" target="_blank" rel="noopener">Issues</a>
+      <a href="https://pi.dev/" target="_blank" rel="noopener">Pi</a>
+      <a href="https://github.com/longbridge/nsh" target="_blank" rel="noopener">Longbridge nsh</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const root = document.documentElement;
+  const langToggle = document.getElementById("lang-toggle");
+  const getLang = () => (root.dataset.lang === "zh" ? "zh" : "en");
+
+  langToggle?.addEventListener("click", () => {
+    const next = getLang() === "zh" ? "en" : "zh";
+    root.dataset.lang = next;
+    root.lang = next === "zh" ? "zh-CN" : "en";
+    try { localStorage.setItem("nsp-site-lang", next); } catch (_) {}
+  });
+
+  // Accessible copy buttons via Invoker Commands (`command="--copy"`) with click fallback
+  const copyTimers = new WeakMap();
+  let lastAnnounced = "";
+
+  function reportCopy(button, ok) {
+    const tip = button.nextElementSibling;
+    clearTimeout(copyTimers.get(button));
+    button.removeAttribute("data-copied");
+    button.removeAttribute("data-failed");
+    let message = ok
+      ? (getLang() === "zh" ? "已复制" : "Copied")
+      : (getLang() === "zh" ? "复制失败" : "Copy failed");
+    if (message === lastAnnounced) message += "\u00A0";
+    lastAnnounced = message;
+    if (tip) tip.textContent = "";
+    void button.offsetWidth;
+    button.setAttribute(ok ? "data-copied" : "data-failed", "");
+    requestAnimationFrame(() => { if (tip) tip.textContent = message; });
+    copyTimers.set(button, setTimeout(() => {
+      button.removeAttribute("data-copied");
+      button.removeAttribute("data-failed");
+      if (tip) tip.textContent = "";
+    }, 2000));
+  }
+
+  async function runCopy(button, target) {
+    const text = target.innerText.trim();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      reportCopy(button, true);
+    } catch {
+      reportCopy(button, false);
+    }
+  }
+
+  if ("CommandEvent" in window) {
+    document.addEventListener("command", (event) => {
+      if (event.command === "--copy" && event.source && event.target) {
+        runCopy(event.source, event.target);
+      }
+    }, true);
+  } else {
+    document.addEventListener("click", (event) => {
+      if (event.defaultPrevented) return;
+      const button = event.target.closest('button[command="--copy"]');
+      if (!button) return;
+      const target = document.getElementById(button.getAttribute("commandfor") || "");
+      if (target) runCopy(button, target);
+    });
+  }
+
+  // Hydrate direct download buttons automatically once GitHub Releases are published
+  const ua = navigator.userAgent || "";
+  const detectedOs = /Mac/i.test(ua) ? "macos" : /Win/i.test(ua) ? "windows" : /Linux/i.test(ua) ? "linux" : null;
+  const assetPatterns = {
+    macos: [[/\.dmg$/i, "macOS (.dmg)"], [/macos.*\.zip$|darwin.*\.zip$|\.app\.tar\.gz$/i, "macOS (.zip)"]],
+    windows: [[/\.exe$|\.msi$|\.msix$/i, "Windows Installer"], [/win.*\.zip$/i, "Windows (.zip)"]],
+    linux: [[/\.AppImage$/i, "AppImage"], [/\.deb$/i, ".deb"], [/linux.*\.tar\.gz$/i, ".tar.gz"]],
+  };
+  const osLabel = { macos: "macOS", windows: "Windows", linux: "Linux" };
+
+  fetch("https://api.github.com/repos/zucchiniEvader/nsp/releases/latest")
+    .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+    .then((rel) => {
+      const assets = Array.isArray(rel.assets) ? rel.assets : [];
+      if (!assets.length) return;
+      const version = String(rel.tag_name || "").replace(/^v/, "");
+      const meta = document.getElementById("release-meta");
+      if (meta && version) {
+        meta.replaceChildren();
+        const enSpan = document.createElement("span");
+        enSpan.className = "en";
+        enSpan.append(`NSP ${version} · MIT open source · Works with your local `);
+        const enCode = document.createElement("code");
+        enCode.textContent = "pi";
+        enSpan.append(enCode, " CLI");
+
+        const zhSpan = document.createElement("span");
+        zhSpan.className = "zh";
+        zhSpan.append(`NSP ${version} · MIT 开源协议 · 直接驱动本机 `);
+        const zhCode = document.createElement("code");
+        zhCode.textContent = "pi";
+        zhSpan.append(zhCode, " CLI");
+
+        meta.append(enSpan, zhSpan);
+      }
+
+      for (const osKey of Object.keys(assetPatterns)) {
+        const box = document.querySelector(`.platform-files[data-os="${osKey}"]`);
+        if (!box) continue;
+        const matched = [];
+        for (const [rx, label] of assetPatterns[osKey]) {
+          const hit = assets.find((a) => rx.test(a.name));
+          if (hit) matched.push([hit, label]);
+        }
+        if (!matched.length) continue;
+        box.innerHTML = "";
+        for (const [asset, label] of matched) {
+          const a = document.createElement("a");
+          a.href = asset.browser_download_url;
+          const mb = (asset.size / 1048576).toFixed(0);
+          a.textContent = `${label} · ${mb} MB`;
+          box.appendChild(a);
+        }
+        if (osKey === detectedOs) {
+          const btn = document.getElementById("download-button");
+          const lblEn = document.getElementById("download-label-en");
+          const lblZh = document.getElementById("download-label-zh");
+          if (btn) btn.href = matched[0][0].browser_download_url;
+          if (lblEn) lblEn.textContent = `Download for ${osLabel[osKey]}`;
+          if (lblZh) lblZh.textContent = `下载 ${osLabel[osKey]} 版`;
+        }
+      }
+    })
+    .catch(() => {
+      // No GitHub release published yet — keep Get Started / source build links cleanly.
+    });
+})();
+</script>
+</body>
+</html>
