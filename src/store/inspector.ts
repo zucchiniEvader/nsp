@@ -7,6 +7,7 @@ import {
   type GitChangeEntry,
   type WorkspaceChangesSnapshot,
 } from "nsp-native";
+import { animateLayout } from "../ui";
 import { artifactsStore } from "./artifacts";
 
 export type InspectorTab = "files" | "changes" | "artifacts";
@@ -136,6 +137,13 @@ class InspectorStore {
     }
   }
 
+  /** Updates panel visibility with the same native layout glide used by the left sidebar. */
+  private setOpen(next: boolean): void {
+    if (this.open() === next) return;
+    animateLayout();
+    this.open.set(next);
+  }
+
   togglePanel(preferredTab?: InspectorTab): void {
     if (this.open()) {
       this.closePanel();
@@ -152,7 +160,7 @@ class InspectorStore {
       tab === "artifacts" && this.artifactCount() === 0 ? "files" : tab;
     batch(() => {
       this.activeTab.set(resolved);
-      this.open.set(true);
+      this.setOpen(true);
     });
     if (resolved === "files") {
       if (this.currentWorkspace && !this.dirEntries()[""]) {
@@ -166,7 +174,7 @@ class InspectorStore {
   }
 
   closePanel(): void {
-    this.open.set(false);
+    this.setOpen(false);
   }
 
   // ── Files actions ────────────────────────────────────────────────────────
@@ -270,7 +278,7 @@ class InspectorStore {
 
     batch(() => {
       this.activeTab.set("files");
-      this.open.set(true);
+      this.setOpen(true);
       this.selectedFilePath.set(relOrAbsPath);
       this.fileLoading.set(true);
       this.fileError.set(null);
@@ -383,7 +391,7 @@ class InspectorStore {
   async openChange(entry: GitChangeEntry): Promise<void> {
     batch(() => {
       this.activeTab.set("changes");
-      this.open.set(true);
+      this.setOpen(true);
       this.selectedChange.set(entry);
     });
     await this.loadChangeDiff(entry);
@@ -460,7 +468,7 @@ class InspectorStore {
     artifactsStore.backToList();
     batch(() => {
       this.activeTab.set("artifacts");
-      this.open.set(true);
+      this.setOpen(true);
     });
     return true;
   }
@@ -468,7 +476,7 @@ class InspectorStore {
   async openArtifact(id: string, version?: number | null): Promise<void> {
     batch(() => {
       this.activeTab.set("artifacts");
-      this.open.set(true);
+      this.setOpen(true);
     });
     await artifactsStore.openArtifact(id, version);
   }

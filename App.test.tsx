@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-const TEST_PROJECT_PATH = "/Users/spike/github-repos/nsp";
+const TEST_PROJECT_PATH = process.env.NSP_TEST_REPO_DIR || process.env.PWD || ".";
 const SEEDED_STORAGE = {
   "nsp.projects.v2": JSON.stringify([TEST_PROJECT_PATH]),
   "nsp.lastWorkspace.v2": TEST_PROJECT_PATH,
@@ -1083,4 +1083,117 @@ test("enables Mobile Sync Server in Settings, generates QR & pairing link, and s
   await desktop.press("id:settings-tab-sync");
   await desktop.press("id:sync-toggle-btn");
   await desktop.waitFor("text:Sync server off", { timeout: 3000 });
+});
+
+test("configures Menu Bar tray, Desktop notifications, and DingTalk HMAC push in Settings -> Alerts", async () => {
+  const pushHits: Array<{ url: string; body: string }> = [];
+
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1220,
+    height: 780,
+    storage: SEEDED_STORAGE,
+    network: {
+      "POST https://oapi.dingtalk.com/robot/send*": (req) => {
+        pushHits.push({ url: req.url, body: req.body ?? "" });
+        return {
+          status: 200,
+          body: { errcode: 0, errmsg: "ok" },
+        };
+      },
+    },
+  });
+
+  await app.waitFor("text:Ready", { timeout: 6000 });
+
+  // Open Settings -> Alerts tab
+  await app.press("id:sidebar-settings-btn");
+  await app.waitFor("id:settings-tab-alerts", { timeout: 3000 });
+  await app.press("id:settings-tab-alerts");
+  await app.waitFor("id:settings-alerts-panel", { timeout: 3000 });
+
+  // Toggle Menu Bar resident setting off & back on
+  await app.press("id:alerts-tray-toggle-btn");
+  await app.waitFor("text:Off", { timeout: 2000 });
+  await app.press("id:alerts-tray-toggle-btn");
+  await app.waitFor("text:Enabled", { timeout: 2000 });
+
+  // Configure DingTalk Webhook + HMAC signing secret and send a live test push
+  await app.press("id:alerts-push-kind-dingtalk");
+  await app.type("id:alerts-push-url-input", "https://oapi.dingtalk.com/robot/send?access_token=tok123");
+  await app.type("id:alerts-push-secret-input", "SECtestsecret999");
+  await app.press("id:alerts-save-push-btn");
+  await app.press("id:alerts-push-toggle-btn");
+
+  await app.press("id:alerts-send-test-btn");
+  await app.waitFor("id:alerts-feedback-banner", { timeout: 4000 });
+  expect(pushHits.length).toBeGreaterThanOrEqual(1);
+  expect(pushHits[0].url).toContain("timestamp=");
+  expect(pushHits[0].url).toContain("sign=");
+  expect(pushHits[0].body).toContain("NSP Test Alert");
+});
+
+test("pins parallel Active Tasks (Needs input / Running) at top of Sidebar and jumps on click", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1220,
+    height: 780,
+    storage: SEEDED_STORAGE,
+  });
+
+  await app.waitFor("text:Ready", { timeout: 6000 });
+
+  // Trigger an interactive ask_user_question turn -> Active Tasks strip pins Needs Input
+  await app.type("id:composer-input", "ask-demo");
+  await app.press("id:send-button");
+  await app.waitFor("id:sidebar-active-tasks", { timeout: 4000 });
+  await app.waitFor("id:sidebar-active-task-needs_input", { timeout: 4000 });
+
+  // Switch away to Bot view, then click the pinned Needs Input task -> jumps right back to Chat!
+  await app.press("id:sidebar-bot-btn");
+  await app.waitFor("id:bot-view", { timeout: 3000 });
+  await app.press("id:sidebar-active-task-needs_input");
+  await app.waitFor("id:interactive-prompt-card", { timeout: 3000 });
+
+  // Answer the two demo questions -> Active Tasks strip disappears cleanly once idle
+  await app.press("id:prompt-option-1");
+  await app.waitFor("text:QUESTION 2 OF 2", { timeout: 4000 });
+  await app.press("id:prompt-multi-option-1");
+  await app.press("id:prompt-multi-submit");
+  await app.waitFor("id:sidebar-active-tasks", { state: "gone", timeout: 5000 });
+});
+
+test("attaches PNG image via picker in Composer, sends ImageContent to Pi RPC, and renders thumbnail in transcript", async () => {
+  // Minimal valid 1x1 PNG bytes
+  const tinyPng = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00,
+    0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
+    0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+  ]);
+
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1220,
+    height: 780,
+    storage: SEEDED_STORAGE,
+  });
+
+  await app.waitFor("text:Ready", { timeout: 6000 });
+
+  app.onPick(() => [{ name: "bug-shot.png", type: "image/png", data: tinyPng }]);
+
+  await app.press("id:composer-attach-image-btn");
+  await app.waitFor("id:composer-image-strip", { timeout: 3000 });
+  await app.waitFor("text:bug-shot.png", { timeout: 3000 });
+
+  await app.type("id:composer-input", "Inspect this layout screenshot");
+  await app.press("id:send-button");
+
+  // Attachment strip clears, user bubble renders thumbnail, and Pi receives ImageContent!
+  await app.waitFor("id:composer-image-strip", { state: "gone", timeout: 3000 });
+  await app.waitFor("id:user-message-images", { timeout: 4000 });
+  await app.waitFor("text:/Inspected 1 attached image\\(s\\) \\(image\\/png\\)/", { timeout: 5000 });
 });

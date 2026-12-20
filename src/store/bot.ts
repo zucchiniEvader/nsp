@@ -11,6 +11,8 @@ import {
 } from "nsp-native";
 import { bi } from "../i18n";
 import { extractTextContent, type ToolExecutionItem } from "../pi/types";
+import { MAX_IMAGE_ATTACHMENTS, toPiRpcImages } from "../lib/images";
+import type { ImageAttachment } from "../pi/types";
 import { memoryStore } from "./memory";
 import { sessionStore } from "./session";
 
@@ -135,6 +137,7 @@ class BotStore {
 
   // Interactive Bot composer & lazy PiClient state
   readonly draft = signal<string>("");
+  readonly pendingImages = signal<ImageAttachment[]>([]);
   readonly botAwake = signal<boolean>(false);
   readonly isConnecting = signal<boolean>(false);
   readonly isStreaming = signal<boolean>(false);
@@ -552,22 +555,39 @@ class BotStore {
     this.requestComposerFocus();
   }
 
+  addPendingImages(images: ImageAttachment[]): void {
+    if (images.length === 0) return;
+    this.pendingImages.update((prev) => {
+      const next = [...prev];
+      for (const img of images) {
+        if (next.length >= MAX_IMAGE_ATTACHMENTS) break;
+        if (!next.some((x) => x.id === img.id)) next.push(img);
+      }
+      return next;
+    });
+  }
+
+  removePendingImage(id: string): void {
+    this.pendingImages.update((prev) => prev.filter((img) => img.id !== id));
+  }
+
   async sendMessage(explicitText?: string): Promise<void> {
     const text = (explicitText ?? this.draft()).trim();
-    if (!text) return;
+    const images = explicitText === undefined ? this.pendingImages() : [];
+    if (!text && images.length === 0) return;
 
     // Built-in quick slash shortcuts inside Bot composer
-    if (text.toLowerCase() === "/dream") {
+    if (images.length === 0 && text.toLowerCase() === "/dream") {
       this.draft.set("");
       await this.runDreamIntoTimeline();
       return;
     }
-    if (text.toLowerCase() === "/schedules" || text.toLowerCase() === "/timers") {
+    if (images.length === 0 && (text.toLowerCase() === "/schedules" || text.toLowerCase() === "/timers")) {
       this.draft.set("");
       this.activeTab.set("schedules");
       return;
     }
-    if (text.toLowerCase() === "/memory") {
+    if (images.length === 0 && text.toLowerCase() === "/memory") {
       this.draft.set("");
       this.activeTab.set("memory");
       void memoryStore.onOpenMemory();
@@ -576,15 +596,26 @@ class BotStore {
 
     if (this.isStreaming()) return;
 
-    this.draft.set("");
-    this.error.set(null);
+    batch(() => {
+      this.draft.set("");
+      this.pendingImages.set([]);
+      this.error.set(null);
+    });
+
+    const imageNote =
+      images.length > 0
+        ? `[${images.length} image${images.length === 1 ? "" : "s"} attached: ${images.map((i) => i.name).join(", ")}]`
+        : "";
+    const timelineContent = text && imageNote ? `${text}\n\n${imageNote}` : text || imageNote;
+    const wireMessage = text || "Please inspect the attached image(s).";
+    const rpcImages = images.length > 0 ? toPiRpcImages(images) : undefined;
 
     // Persist user message immediately into unified Bot timeline.
     try {
       const savedUser = await Bot.appendTimelineEntry({
         kind: "user",
         title: null,
-        content: text,
+        content: timelineContent,
         status: null,
         timerId: null,
         timerName: null,
@@ -614,7 +645,10 @@ class BotStore {
     });
 
     try {
-      await this.rpc("prompt", { message: text });
+      await this.rpc("prompt", {
+        message: wireMessage,
+        ...(rpcImages ? { images: rpcImages } : {}),
+      });
     } catch (err) {
       batch(() => {
         this.isStreaming.set(false);

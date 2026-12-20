@@ -12,8 +12,10 @@ import {
 import { bi, i18n } from "../i18n";
 
 i18n.registerSystemLocaleDetector(() => (Workspace.systemLocale() === "zh" ? "zh" : "en"));
+import { MAX_IMAGE_ATTACHMENTS, toPiRpcImages } from "../lib/images";
 import {
   extractActiveBranchUserEntries,
+  extractImageAttachments,
   extractTextContent,
   formatModelName,
   hydrateMessagesToTranscript,
@@ -26,6 +28,7 @@ import {
   type BranchUserEntry,
   type ConnectionState,
   type ExtensionUiRequest,
+  type ImageAttachment,
   type PiModel,
   type ProjectEntry,
   type QuestionnaireContext,
@@ -304,6 +307,7 @@ class SessionStore {
 
   // Composer, Slash Commands & Extension UI State
   readonly draft = signal<string>("");
+  readonly pendingImages = signal<ImageAttachment[]>([]);
   readonly expandedCards = signal<Record<string, boolean>>({});
   readonly copiedId = signal<string | null>(null);
   readonly piCommands = signal<SlashCommandItem[]>([]);
@@ -1398,13 +1402,34 @@ class SessionStore {
     }
   }
 
+  addPendingImages(images: ImageAttachment[]): void {
+    if (images.length === 0) return;
+    this.pendingImages.update((prev) => {
+      const next = [...prev];
+      for (const img of images) {
+        if (next.length >= MAX_IMAGE_ATTACHMENTS) break;
+        if (!next.some((x) => x.id === img.id)) next.push(img);
+      }
+      return next;
+    });
+  }
+
+  removePendingImage(id: string): void {
+    this.pendingImages.update((prev) => prev.filter((img) => img.id !== id));
+  }
+
+  clearPendingImages(): void {
+    this.pendingImages.set([]);
+  }
+
   /** Sends a prompt when idle, steers/queues when streaming, or dispatches slash commands. */
   async submitDraft(mode: "auto" | "steer" | "followUp" = "auto"): Promise<void> {
     const text = this.draft().trim();
-    if (!text) return;
+    const images = this.pendingImages();
+    if (!text && images.length === 0) return;
 
-    // Handle leading `/command` invocations first.
-    if (text.startsWith("/") && !text.includes("\n")) {
+    // Handle leading `/command` invocations first (only when no image attachments).
+    if (images.length === 0 && text.startsWith("/") && !text.includes("\n")) {
       const handled = await this.tryDispatchSlashCommand(text, mode);
       if (handled) return;
     }
@@ -1417,12 +1442,20 @@ class SessionStore {
     this.errorBanner.set(null);
     this.redoStack.set([]);
     const streaming = this.isStreaming();
+    const rpcImages = images.length > 0 ? toPiRpcImages(images) : undefined;
+    const wireMessage = text || "Please inspect the attached image(s).";
 
     if (!streaming) {
-      this.draft.set("");
-      this.appendOptimisticUser(text);
+      batch(() => {
+        this.draft.set("");
+        this.pendingImages.set([]);
+      });
+      this.appendOptimisticUser(text, images);
       try {
-        const res = await this.rpc("prompt", { message: text });
+        const res = await this.rpc("prompt", {
+          message: wireMessage,
+          ...(rpcImages ? { images: rpcImages } : {}),
+        });
         if (res?.disposition === "handled") {
           this.liveActivity.set(null);
         }
@@ -1433,16 +1466,28 @@ class SessionStore {
     }
 
     const behavior = mode === "followUp" ? "followUp" : "steer";
-    this.draft.set("");
+    batch(() => {
+      this.draft.set("");
+      this.pendingImages.set([]);
+    });
     try {
       if (behavior === "followUp") {
-        await this.rpc("follow_up", { message: text });
+        await this.rpc("follow_up", {
+          message: wireMessage,
+          ...(rpcImages ? { images: rpcImages } : {}),
+        });
       } else {
-        await this.rpc("steer", { message: text });
+        await this.rpc("steer", {
+          message: wireMessage,
+          ...(rpcImages ? { images: rpcImages } : {}),
+        });
       }
     } catch (err) {
-      // Restore draft if queuing failed so user never loses text.
-      this.draft.set(text);
+      // Restore draft and attachments if queuing failed so user never loses input.
+      batch(() => {
+        this.draft.set(text);
+        this.pendingImages.set(images);
+      });
       this.errorBanner.set(err instanceof Error ? err.message : String(err));
     }
   }
@@ -2389,10 +2434,17 @@ class SessionStore {
         if (!msg) break;
         if (msg.role === "user") {
           const text = extractTextContent(msg.content).trim();
-          if (text && text === this.lastOptimisticUserText) {
+          const imgs = extractImageAttachments(msg.content, `live-${this.itemCounter + 1}`);
+          const matchesOptimistic =
+            this.lastOptimisticUserText !== null &&
+            (text === this.lastOptimisticUserText ||
+              (this.lastOptimisticUserText === "" &&
+                text === "Please inspect the attached image(s)." &&
+                imgs.length > 0));
+          if (matchesOptimistic) {
             this.lastOptimisticUserText = null;
-          } else if (text) {
-            this.appendUserMessage(text);
+          } else if (text || imgs.length > 0) {
+            this.appendUserMessage(text, imgs);
           }
         } else if (msg.role === "assistant") {
           this.ensureActiveAssistant();
@@ -2629,17 +2681,23 @@ class SessionStore {
     }
   }
 
-  private appendOptimisticUser(text: string): void {
+  private appendOptimisticUser(text: string, images?: ImageAttachment[]): void {
     this.lastOptimisticUserText = text;
     this.activeAssistantId = null;
-    this.appendUserMessage(text);
+    this.appendUserMessage(text, images);
   }
 
-  private appendUserMessage(text: string): void {
+  private appendUserMessage(text: string, images?: ImageAttachment[]): void {
     const id = `msg-${++this.itemCounter}`;
     this.items.update((list) => [
       ...list,
-      { id, kind: "user", text, timestamp: Date.now() },
+      {
+        id,
+        kind: "user",
+        text,
+        images: images && images.length > 0 ? images : undefined,
+        timestamp: Date.now(),
+      },
     ]);
   }
 

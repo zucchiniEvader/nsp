@@ -1374,17 +1374,17 @@ mod tests {
     fn parses_tailscale_status_json() {
         let sample = r#"{
             "BackendState": "Running",
-            "TailscaleIPs": ["100.85.199.16", "fd7a:115c:a1e0::1"],
+            "TailscaleIPs": ["100.64.0.1", "fd7a:115c:a1e0::1"],
             "Self": {
-                "HostName": "Spike-MacBook",
-                "DNSName": "spike-macbook.tail1234.ts.net."
+                "HostName": "NSP-MacBook",
+                "DNSName": "nsp-macbook.tail1234.ts.net."
             }
         }"#;
         let (running, ip, dns, host) = parse_tailscale_status_json(sample);
         assert!(running);
-        assert_eq!(ip.as_deref(), Some("100.85.199.16"));
-        assert_eq!(dns.as_deref(), Some("spike-macbook.tail1234.ts.net"));
-        assert_eq!(host.as_deref(), Some("Spike-MacBook"));
+        assert_eq!(ip.as_deref(), Some("100.64.0.1"));
+        assert_eq!(dns.as_deref(), Some("nsp-macbook.tail1234.ts.net"));
+        assert_eq!(host.as_deref(), Some("NSP-MacBook"));
     }
 
     #[test]
@@ -1417,9 +1417,9 @@ mod tests {
         updated.enabled = true;
         updated.port = 8420;
         updated.bind_mode = "tailscale".to_owned();
-        updated.public_url = "https://spike.tail1234.ts.net/".to_owned();
+        updated.public_url = "https://nsp-macbook.tail1234.ts.net/".to_owned();
         let saved = save_config_at(&path, updated).expect("save config");
-        assert_eq!(saved.public_url, "https://spike.tail1234.ts.net");
+        assert_eq!(saved.public_url, "https://nsp-macbook.tail1234.ts.net");
 
         let reloaded = load_or_init_config_at(&path);
         assert_eq!(reloaded, saved);

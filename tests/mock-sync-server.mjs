@@ -10,7 +10,7 @@ const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const PORT = Number.parseInt(process.env.MOCK_SYNC_PORT || "17431", 10);
 const BIND = process.env.MOCK_SYNC_BIND || "127.0.0.1";
 const TOKEN = process.env.MOCK_SYNC_TOKEN || "nsp-mobile-test-token-2026";
-const HOST_NAME = process.env.MOCK_SYNC_HOST || "Spike MacBook";
+const HOST_NAME = process.env.MOCK_SYNC_HOST || "NSP MacBook";
 
 let revision = 1;
 const now = Date.now();
@@ -24,7 +24,7 @@ const state = {
   },
   projects: [
     {
-      path: "/Users/spike/github-repos/nsp",
+      path: "/workspace/nsp",
       name: "nsp",
       isGit: true,
       gitBranch: "main",
@@ -36,7 +36,7 @@ const state = {
         {
           id: "sess-live-1",
           path: "/tmp/sessions/sess-live-1.jsonl",
-          cwd: "/Users/spike/github-repos/nsp",
+          cwd: "/workspace/nsp",
           name: "Mobile Sync Architecture",
           firstMessage: "Design Tailscale sync for iOS and Android",
           parentSessionPath: null,
@@ -47,7 +47,7 @@ const state = {
         {
           id: "sess-old-2",
           path: "/tmp/sessions/sess-old-2.jsonl",
-          cwd: "/Users/spike/github-repos/nsp",
+          cwd: "/workspace/nsp",
           name: "Slanted N App Icon",
           firstMessage: "Design a clean slanted N logo",
           parentSessionPath: null,
@@ -58,8 +58,8 @@ const state = {
       ],
     },
     {
-      path: "/Users/spike/projects/cpzx",
-      name: "cpzx",
+      path: "/workspace/demo-api",
+      name: "demo-api",
       isGit: true,
       gitBranch: "feat/mobile-api",
       lastActivityMs: now - 900_000,
@@ -68,9 +68,9 @@ const state = {
       pinned: true,
       sessions: [
         {
-          id: "sess-cpzx-1",
-          path: "/tmp/sessions/sess-cpzx-1.jsonl",
-          cwd: "/Users/spike/projects/cpzx",
+          id: "sess-demo-1",
+          path: "/tmp/sessions/sess-demo-1.jsonl",
+          cwd: "/workspace/demo-api",
           name: "API Rate Limit Audit",
           firstMessage: "Check rate limiting middleware edge cases",
           parentSessionPath: null,
@@ -83,7 +83,7 @@ const state = {
   ],
   session: {
     workspace: {
-      path: "/Users/spike/github-repos/nsp",
+      path: "/workspace/nsp",
       name: "nsp",
       isGit: true,
       gitBranch: "main",
@@ -121,7 +121,7 @@ const state = {
         kind: "assistant",
         thinking: "Checking Tailscale endpoint discovery and WebSocket framing.",
         thinkingStreaming: false,
-        text: "Desktop Sync Server is live on port **7420** over Tailscale (`100.85.199.16`).\n\nAll Bot and Sessions updates stream in real time.",
+        text: "Desktop Sync Server is live on port **7420** over Tailscale (`100.64.0.1`).\n\nAll Bot and Sessions updates stream in real time.",
         textStreaming: false,
         toolCalls: [
           {
@@ -236,10 +236,10 @@ const state = {
     dispatches: [
       {
         id: "disp-1",
-        projectPath: "/Users/spike/projects/cpzx",
-        projectName: "cpzx",
-        sessionId: "sess-cpzx-1",
-        sessionPath: "/tmp/sessions/sess-cpzx-1.jsonl",
+        projectPath: "/workspace/demo-api",
+        projectName: "demo-api",
+        sessionId: "sess-demo-1",
+        sessionPath: "/tmp/sessions/sess-demo-1.jsonl",
         title: "API Rate Limit Audit",
         prompt: "Check rate limiting middleware edge cases",
         status: "running",

@@ -124,12 +124,30 @@ function UserBubble(props: { item: () => UserMessageItem }) {
     !sessionStore.isCompacting() &&
     !sessionStore.isMutatingHistory();
 
+  const images = () => props.item().images ?? [];
+
   return (
     <MessageEntrance class="w-full items-end gap-1.5">
-      <View selectable class="max-w-[85%] rounded-xl border border-border bg-accent px-3.5 py-2.5">
-        <Text class="text-sm leading-[22px] text-foreground">
-          {props.item().text}
-        </Text>
+      <View selectable class="max-w-[85%] gap-2 rounded-xl border border-border bg-accent px-3.5 py-2.5">
+        <If when={images().length > 0}>
+          <View testID="user-message-images" class="flex-row flex-wrap gap-2">
+            <Each of={images()} key={(img) => img.id}>
+              {(img) => (
+                <Image
+                  src={img().previewUri}
+                  accessibilityLabel={img().name}
+                  class="rounded-lg border border-border bg-card"
+                  style={{ width: 148, height: 100, objectFit: "cover" }}
+                />
+              )}
+            </Each>
+          </View>
+        </If>
+        <If when={props.item().text.trim().length > 0}>
+          <Text class="text-sm leading-[22px] text-foreground">
+            {props.item().text}
+          </Text>
+        </If>
       </View>
       <View class="flex-row items-center gap-1.5">
         <Caption>{formatStamp(props.item().timestamp)}</Caption>

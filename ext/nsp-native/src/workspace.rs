@@ -5,7 +5,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use base64::Engine as _;
 use nsh_core::prelude::*;
+
+/// Image file loaded from disk (e.g. dropped or pasted `file://` URI) as base64 `ImageContent`.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ReadImageResult {
+    pub name: String,
+    pub mime_type: String,
+    pub base64: String,
+    pub size_bytes: f64,
+}
 
 /// Metadata about a validated local workspace directory.
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -94,6 +104,105 @@ impl Workspace {
         };
         validate_directory_inner(&path.to_string_lossy()).map(Some)
     }
+
+    /// Reads a local image file (or `file://` URI) into base64 for Pi multimodal prompts.
+    /// Validates image magic bytes / extension and enforces `max_bytes` (default 12 MiB).
+    pub fn read_image_file(
+        raw_path: String,
+        max_bytes: Option<f64>,
+    ) -> Result<ReadImageResult, String> {
+        let limit = max_bytes
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|v| v as usize)
+            .unwrap_or(12 * 1024 * 1024);
+        read_image_file_inner(&raw_path, limit)
+    }
+}
+
+fn decode_file_uri(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let Some(rest) = trimmed
+        .strip_prefix("file://localhost")
+        .or_else(|| trimmed.strip_prefix("file://"))
+    else {
+        return trimmed.to_owned();
+    };
+    let bytes = rest.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn sniff_image_mime(bytes: &[u8], path: &Path) -> Option<&'static str> {
+    if bytes.len() >= 8 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" {
+        return Some("image/png");
+    }
+    if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF {
+        return Some("image/jpeg");
+    }
+    if bytes.len() >= 6 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a") {
+        return Some("image/gif");
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("png") => Some("image/png"),
+        Some("jpg" | "jpeg") => Some("image/jpeg"),
+        Some("gif") => Some("image/gif"),
+        Some("webp") => Some("image/webp"),
+        _ => None,
+    }
+}
+
+fn read_image_file_inner(raw_path: &str, max_bytes: usize) -> Result<ReadImageResult, String> {
+    let decoded = decode_file_uri(raw_path);
+    let expanded = expand_tilde(&decoded);
+    if !expanded.is_file() {
+        return Err(format!("Image file not found: {}", expanded.display()));
+    }
+    let meta = fs::metadata(&expanded)
+        .map_err(|e| format!("Failed to inspect image file: {e}"))?;
+    if meta.len() as usize > max_bytes {
+        return Err(format!(
+            "Image exceeds size limit ({:.1} MB max).",
+            max_bytes as f64 / (1024.0 * 1024.0)
+        ));
+    }
+    let bytes = fs::read(&expanded)
+        .map_err(|e| format!("Failed to read image file: {e}"))?;
+    let mime = sniff_image_mime(&bytes, &expanded)
+        .ok_or_else(|| "Unsupported image format (PNG, JPEG, GIF, or WebP required).".to_owned())?;
+    let name = expanded
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "image.png".to_owned());
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(ReadImageResult {
+        name,
+        mime_type: mime.to_owned(),
+        base64: b64,
+        size_bytes: bytes.len() as f64,
+    })
 }
 
 pub(crate) fn validate_directory_inner(raw: &str) -> Result<DirectoryInfo, String> {
@@ -416,5 +525,27 @@ mod tests {
         assert_eq!(parse_apple_languages_output(mac_zh), Some("zh"));
         let mac_en = "(\n    \"en-US\",\n    \"zh-Hans-CN\"\n)\n";
         assert_eq!(parse_apple_languages_output(mac_en), Some("en"));
+    }
+
+    #[test]
+    fn reads_png_image_from_file_uri_and_rejects_oversized() {
+        let dir = env::temp_dir().join("nsp-img-test");
+        let _ = fs::create_dir_all(&dir);
+        let file_path = dir.join("test shot.png");
+        let png_bytes: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR";
+        fs::write(&file_path, png_bytes).unwrap();
+
+        let uri = format!("file://{}", file_path.to_string_lossy().replace(' ', "%20"));
+        let res = read_image_file_inner(&uri, 1024).expect("should read png");
+        assert_eq!(res.name, "test shot.png");
+        assert_eq!(res.mime_type, "image/png");
+        assert_eq!(res.size_bytes as usize, png_bytes.len());
+        assert!(!res.base64.is_empty());
+
+        let too_big = read_image_file_inner(&uri, 4).unwrap_err();
+        assert!(too_big.contains("size limit"));
+
+        let _ = fs::remove_file(&file_path);
+        let _ = fs::remove_dir(&dir);
     }
 }

@@ -354,6 +354,15 @@ class SyncStore {
       const rawItems = sessionStore.items();
       const sliced = rawItems.length > MAX_ITEMS ? rawItems.slice(-MAX_ITEMS) : rawItems;
       const items = sliced.map((item) => {
+        if (item.kind === "user" && item.images && item.images.length > 0) {
+          // Avoid pushing multi-megabyte raw base64 screenshots in every live sync delta.
+          const label = `[${item.images.length} image${item.images.length === 1 ? "" : "s"} attached]`;
+          return {
+            ...item,
+            text: item.text ? `${item.text}\n${label}` : label,
+            images: undefined,
+          };
+        }
         if (item.kind !== "assistant") return item;
         return {
           ...item,

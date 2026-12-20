@@ -1,10 +1,23 @@
-import { cleanup, effect, keymap, mount, platform, signal, Text, untracked, View, type InputRef } from "nsh";
+import {
+  cleanup,
+  effect,
+  keymap,
+  mount,
+  Notifications,
+  platform,
+  signal,
+  Text,
+  untracked,
+  View,
+  type InputRef,
+} from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import {
   Application,
   currentWindow,
   isAvailable as desktopAvailable,
   Menu,
+  Tray,
   Window,
   type MenuItem,
 } from "nsh/desktop";
@@ -22,6 +35,7 @@ import { TopBar } from "./src/features/TopBar";
 import { WorkspacePathDialog } from "./src/features/WorkspacePathDialog";
 import { bi, i18n } from "./src/i18n";
 import { type SessionEntry } from "./src/pi/types";
+import { alertsStore, TRAY_ICON_SVG_URI } from "./src/store/alerts";
 import { botStore, type BotTab } from "./src/store/bot";
 import { inspectorStore } from "./src/store/inspector";
 import { memoryStore } from "./src/store/memory";
@@ -63,6 +77,7 @@ function AppShell() {
     void memoryStore.refreshOverview();
     void botStore.initialize();
     void syncStore.initialize();
+    void alertsStore.initialize();
   });
 
   // Track Bot view visibility so Outbox unread count clears on open and accumulates while away.
@@ -70,8 +85,9 @@ function AppShell() {
     botStore.setViewVisible(activeView() === "bot");
   });
 
-  // Register Sync Hub reactive push effects inside AppShell's reactive owner.
+  // Register Sync Hub & Alerts reactive effects inside AppShell's reactive owner.
   syncStore.installBroadcastEffects();
+  alertsStore.installAlertEffects();
 
   // Refresh installed packages, Memory overview, and workspace Files/Changes whenever workspace changes.
   effect(() => {
@@ -209,6 +225,43 @@ function AppShell() {
     }
     queueMicrotask(() => searchInput?.focus());
   };
+
+  const showMainWindow = () => {
+    if (!desktopAvailable) return;
+    const mainWin = Window.get("main") ?? currentWindow();
+    mainWin.show();
+    mainWin.focus();
+    alertsStore.setWindowHidden(false);
+    alertsStore.setWindowFocused(true);
+  };
+
+  // Route clicks on OS desktop notifications directly to the relevant Bot or Session view.
+  const stopNotifPress = Notifications.on("press", ({ id }) => {
+    showMainWindow();
+    if (id.startsWith("bot:")) {
+      openBot("timeline");
+      return;
+    }
+    if (id.startsWith("dispatch:")) {
+      const rest = id.slice("dispatch:".length);
+      const sep = rest.indexOf("::");
+      const projectPath = sep >= 0 ? rest.slice(0, sep) : rest;
+      const sessionPath = sep >= 0 ? rest.slice(sep + 2) : "";
+      activeView.set("chat");
+      if (projectPath) {
+        void sessionStore.openWorkspace(projectPath, {
+          sessionPath: sessionPath && sessionPath.includes("/") ? sessionPath : undefined,
+          promote: false,
+        });
+      }
+      return;
+    }
+    activeView.set("chat");
+    sessionStore.requestComposerFocus();
+  });
+  cleanup(() => {
+    stopNotifPress();
+  });
 
   // Keep native window title aligned with active view, workspace, and session name.
   if (desktopAvailable) {
@@ -489,23 +542,206 @@ function AppShell() {
       Menu.setApplicationMenu(appMenu);
     });
 
-    // Dock reopen brings main window forward cleanly.
+    // Dock reopen brings main window forward cleanly (even when hidden to menu bar).
     const stopReopen = Application.on("reopen", () => {
-      const mainWin = Window.get("main");
-      if (mainWin) {
-        mainWin.show();
-        mainWin.focus();
+      showMainWindow();
+    });
+
+    // Track focus & intercept window close button so NSP stays resident in the menu bar when enabled.
+    alertsStore.setAttentionHandler((urgent) => {
+      win.requestAttention({ critical: urgent });
+    });
+
+    const stopFocus = win.on("focusChange", ({ focused }) => {
+      alertsStore.setWindowFocused(focused);
+      if (focused) alertsStore.setWindowHidden(false);
+    });
+
+    const stopClosePress = win.on("closePress", () => {
+      if (alertsStore.config().keepRunningInTray) {
+        win.hide();
+        alertsStore.setWindowHidden(true);
+        alertsStore.setWindowFocused(false);
+      } else {
+        win.close();
+        if (!isMac) Application.quit();
       }
     });
 
-    // Cleanly terminate Pi RPC subprocesses, Bot scheduler, and Sync server on app quit.
+    // Keep Application quit mode synced with the Menu Bar resident setting.
+    effect(() => {
+      const resident = alertsStore.config().keepRunningInTray;
+      Application.setQuitMode(resident ? "explicit" : "platform");
+    });
+
+    // Live macOS Menu Bar / System Tray icon, status badge, and quick-jump menu.
+    effect(() => {
+      void i18n.locale();
+      const cfg = alertsStore.config();
+      const conn = sessionStore.connection();
+      const ws = sessionStore.workspace();
+      const sName = sessionStore.sessionName();
+      const streaming = sessionStore.isStreaming();
+      const extQueue = sessionStore.extensionUiQueue();
+      const botStreaming = botStore.isStreaming();
+      const botRunningTimer = botStore.runningTimerId() !== null;
+      const botUnread = botStore.unreadCount();
+      const armedTimers = botStore.armedTimerCount();
+      const runningDispatches = botStore.dispatches().filter((d) => d.status === "running");
+      const syncRunning = syncStore.status().running;
+      const syncClients = syncStore.clients().length;
+
+      const waitingCount = extQueue.length;
+      const runningCount =
+        (streaming ? 1 : 0) +
+        (botStreaming || botRunningTimer ? 1 : 0) +
+        runningDispatches.length;
+
+      const statusBits: string[] = [];
+      if (waitingCount > 0) {
+        statusBits.push(bi(`${waitingCount} waiting`, `${waitingCount} 待确认`));
+      }
+      if (runningCount > 0) {
+        statusBits.push(bi(`${runningCount} running`, `${runningCount} 运行中`));
+      }
+      if (statusBits.length === 0) {
+        statusBits.push(
+          conn === "connected" ? bi("Ready", "就绪") : bi("Idle", "空闲"),
+        );
+      }
+      if (syncRunning) {
+        statusBits.push(
+          syncClients > 0
+            ? bi(`Mobile (${syncClients})`, `移动端 (${syncClients})`)
+            : bi("Sync on", "同步在线"),
+        );
+      }
+      if (armedTimers > 0) {
+        statusBits.push(bi(`${armedTimers} timers`, `${armedTimers} 定时`));
+      }
+
+      const activeTaskItems: MenuItem[] = [];
+      if (waitingCount > 0) {
+        const promptTitle = extQueue[0].title;
+        activeTaskItems.push({
+          label: `${bi("Needs input", "等待确认")}: ${ws?.name || "NSP"} — ${promptTitle.slice(0, 32)}`,
+          onSelect: () => {
+            showMainWindow();
+            activeView.set("chat");
+          },
+        });
+      }
+      if (streaming && ws) {
+        activeTaskItems.push({
+          label: `${bi("Running", "运行中")}: ${ws.name}${sName ? ` · ${sName.slice(0, 24)}` : ""}`,
+          onSelect: () => {
+            showMainWindow();
+            activeView.set("chat");
+          },
+        });
+      }
+      for (const d of runningDispatches.slice(0, 4)) {
+        activeTaskItems.push({
+          label: `${bi("Background", "后台派单")}: ${d.projectName} · ${(d.title || d.prompt).slice(0, 24)}`,
+          onSelect: () => {
+            showMainWindow();
+            activeView.set("chat");
+            void sessionStore.openWorkspace(d.projectPath, {
+              sessionPath: d.sessionPath || undefined,
+              promote: false,
+            });
+          },
+        });
+      }
+
+      const trayMenu: MenuItem[] = [
+        {
+          label: `NSP · ${statusBits.join(" · ")}`,
+          disabled: true,
+        },
+        { type: "separator" },
+        {
+          label: alertsStore.windowHidden()
+            ? bi("Show NSP Window", "显示 NSP 窗口")
+            : bi("Bring NSP to Front", "切换到 NSP 窗口"),
+          onSelect: showMainWindow,
+        },
+        {
+          label:
+            botUnread > 0
+              ? bi(`Open Bot (${botUnread} unread)`, `打开常驻 Bot（${botUnread} 未读）`)
+              : bi("Open Always-On Bot", "打开常驻 Bot"),
+          onSelect: () => {
+            showMainWindow();
+            openBot("timeline");
+          },
+        },
+        ...(activeTaskItems.length > 0
+          ? [{ type: "separator" as const }, ...activeTaskItems]
+          : []),
+        { type: "separator" },
+        {
+          label: syncRunning
+            ? bi(
+                `Mobile Sync (${syncClients} connected)`,
+                `移动端同步（已连 ${syncClients} 台）`,
+              )
+            : bi("Enable Mobile Sync", "开启移动端同步"),
+          checked: syncRunning,
+          onSelect: () => void syncStore.setEnabled(!syncRunning),
+        },
+        {
+          label: isMac
+            ? bi("Keep Running in Menu Bar", "关闭窗口时常驻菜单栏")
+            : bi("Keep Running in Tray", "关闭窗口时常驻托盘"),
+          checked: cfg.keepRunningInTray,
+          onSelect: () =>
+            void alertsStore.updateConfig({ keepRunningInTray: !cfg.keepRunningInTray }),
+        },
+        {
+          label: bi("Alerts & Background Settings…", "通知与常驻设置…"),
+          onSelect: () => {
+            showMainWindow();
+            openSettings("alerts");
+          },
+        },
+        { type: "separator" },
+        {
+          label: bi("Quit NSP", "退出 NSP"),
+          shortcut: "mod+q",
+          onSelect: () => Application.quit(),
+        },
+      ];
+
+      const titleRuns =
+        waitingCount > 0
+          ? [{ text: ` ${waitingCount}`, color: "#D97706" }]
+          : runningCount > 0
+            ? [{ text: ` ${runningCount}`, color: "#2563EB" }]
+            : [];
+
+      Tray.set({
+        icon: TRAY_ICON_SVG_URI,
+        tooltip: `NSP — ${statusBits.join(" · ")}`,
+        title: titleRuns,
+        menu: trayMenu,
+      });
+    });
+
+    // Cleanly terminate Pi RPC subprocesses, Bot scheduler, Alerts, and Sync server on app quit.
     const stopQuit = Application.on("quit", () => {
+      Tray.set(null);
+      alertsStore.dispose();
       syncStore.dispose();
       sessionStore.dispose();
       botStore.dispose();
     });
 
     cleanup(() => {
+      Tray.set(null);
+      alertsStore.setAttentionHandler(null);
+      stopFocus();
+      stopClosePress();
       stopReopen();
       stopQuit();
     });
@@ -740,6 +976,7 @@ mount(() => (
   <Window
     id="main"
     title="NSP"
+    closeOnPress={false}
     defaultSize={{ width: 1180, height: 780 }}
     minSize={{ width: 760, height: 520 }}
     defaultPosition="center"

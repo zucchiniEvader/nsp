@@ -97,10 +97,22 @@ export interface ToolExecutionItem {
   durationMs: number | null;
 }
 
+export interface ImageAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  /** Standard base64-encoded image bytes (without `data:` prefix) for Pi RPC `ImageContent`. */
+  data: string;
+  /** Ready-to-render `data:<mimeType>;base64,<data>` URI for `<Image>`. */
+  previewUri: string;
+  sizeBytes: number;
+}
+
 export interface UserMessageItem {
   id: string;
   kind: "user";
   text: string;
+  images?: ImageAttachment[];
   timestamp: number;
   /** Stable Pi session tree entry ID for per-message Undo and Fork actions. */
   entryId?: string | null;
@@ -408,6 +420,36 @@ export function languageFromPath(filePath: string | null | undefined): string | 
   return filePath.slice(idx + 1).toLowerCase();
 }
 
+/** Extracts Pi `ImageContent` blocks from a user message's `content` array. */
+export function extractImageAttachments(
+  content: unknown,
+  idPrefix: string,
+): ImageAttachment[] {
+  if (!Array.isArray(content)) return [];
+  const out: ImageAttachment[] = [];
+  let idx = 0;
+  for (const block of content) {
+    if (!block || typeof block !== "object") continue;
+    const b = block as Record<string, unknown>;
+    if (b.type !== "image" || typeof b.data !== "string" || !b.data) continue;
+    const mimeType =
+      typeof b.mimeType === "string" && b.mimeType.startsWith("image/")
+        ? b.mimeType
+        : "image/png";
+    const ext = mimeType.split("/")[1] || "png";
+    idx += 1;
+    out.push({
+      id: `${idPrefix}-img-${idx}`,
+      name: `image-${idx}.${ext}`,
+      mimeType,
+      data: b.data,
+      previewUri: `data:${mimeType};base64,${b.data}`,
+      sizeBytes: Math.floor((b.data.length * 3) / 4),
+    });
+  }
+  return out;
+}
+
 /**
  * Converts Pi's `get_messages` response (`AgentMessage[]`) into NSP's `TranscriptItem[]`,
  * merging consecutive assistant + toolResult messages into unified turns matching live streaming.
@@ -434,17 +476,13 @@ export function hydrateMessagesToTranscript(
 
     if (role === "user") {
       const text = extractTextContent(msg.content).trim();
-      const hasImages =
-        Array.isArray(msg.content) &&
-        msg.content.some(
-          (b) => b && typeof b === "object" && (b as Record<string, unknown>).type === "image",
-        );
-      const display = text || (hasImages ? "[Image attachment]" : "");
-      if (!display) continue;
+      const images = extractImageAttachments(msg.content, `${idPrefix}-u-${seq + 1}`);
+      if (!text && images.length === 0) continue;
       items.push({
         id: `${idPrefix}-u-${++seq}`,
         kind: "user",
-        text: display,
+        text,
+        images: images.length > 0 ? images : undefined,
         timestamp,
       });
       continue;

@@ -2,6 +2,7 @@ import { computed, effect, platform, Scroll, signal, Text, View } from "nsh";
 import { revealPath } from "nsh/desktop";
 import { Sessions, type McpServerRecord } from "nsp-native";
 import { bi, i18n } from "../i18n";
+import { alertsStore } from "../store/alerts";
 import { mcpStore } from "../store/mcp";
 import { runtimeStore } from "../store/runtime";
 import { sessionStore } from "../store/session";
@@ -21,10 +22,11 @@ import {
   type DotTone,
   type SelectItem,
 } from "../ui";
+import { AlertsSettingsPanel } from "./AlertsSettingsPanel";
 import { ProvidersSettingsPanel } from "./ProvidersSettingsPanel";
 import { SyncSettingsPanel } from "./SyncSettingsPanel";
 
-export type SettingsTab = "general" | "providers" | "mcp" | "sync" | "shortcuts";
+export type SettingsTab = "general" | "providers" | "mcp" | "alerts" | "sync" | "shortcuts";
 
 function thinkingLevelOptions(): SelectItem[] {
   const group = bi("Default thinking", "默认思考强度");
@@ -772,6 +774,7 @@ export function SettingsDialog(props: {
       queueMicrotask(() => {
         void mcpStore.refresh();
         void syncStore.refreshNetwork();
+        void alertsStore.refreshCapabilities();
         void (async () => {
           await runtimeStore.refreshAllForSettings();
           syncPrefsFromStore();
@@ -905,6 +908,12 @@ export function SettingsDialog(props: {
     return syncStore.status().running ? `${base} •` : base;
   };
 
+  const alertsTabLabel = () => {
+    const base = bi("Alerts", "通知");
+    const cfg = alertsStore.config();
+    return cfg.pushEnabled && cfg.pushUrl.trim() ? `${base} •` : base;
+  };
+
   const updateBtnLabel = () => {
     const busy = runtimeStore.updatingTarget();
     if (busy === "self") return bi("Updating Pi…", "正在更新 Pi…");
@@ -921,10 +930,10 @@ export function SettingsDialog(props: {
       onOpenChange={props.onOpenChange}
       title={bi("Settings", "设置")}
       description={bi(
-        "Appearance, language, Pi runtime, providers, MCP, mobile sync, and shortcuts.",
-        "外观、语言、Pi 运行时、模型商、MCP、移动端同步与快捷键。",
+        "Appearance, language, Pi runtime, providers, MCP, alerts, mobile sync, and shortcuts.",
+        "外观、语言、Pi 运行时、模型商、MCP、通知常驻、移动端同步与快捷键。",
       )}
-      width={640}
+      width={680}
       height={520}
       footer={
         <Button
@@ -958,6 +967,13 @@ export function SettingsDialog(props: {
             selected={props.tab === "mcp"}
             testID="settings-tab-mcp"
             onSelect={() => props.onTabChange("mcp")}
+          />
+          <SegmentedItem
+            label={alertsTabLabel()}
+            icon="bell"
+            selected={props.tab === "alerts"}
+            testID="settings-tab-alerts"
+            onSelect={() => props.onTabChange("alerts")}
           />
           <SegmentedItem
             label={syncTabLabel()}
@@ -1467,6 +1483,10 @@ export function SettingsDialog(props: {
             <View class="pb-1">
               <McpSettingsPanel />
             </View>
+          </If>
+
+          <If when={props.tab === "alerts"}>
+            <AlertsSettingsPanel />
           </If>
 
           <If when={props.tab === "sync"}>

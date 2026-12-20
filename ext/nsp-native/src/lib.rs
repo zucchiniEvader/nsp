@@ -2,6 +2,7 @@
 //! Pi's local session store, Pi's package manager, Pi's official MCP configuration, NSP's
 //! persistent cross-session Memory + Dreaming runtime, and the Single Always-On Bot + Timers engine.
 
+mod alerts;
 mod artifacts;
 mod bot;
 mod client;
@@ -19,6 +20,7 @@ mod workspace;
 
 use nsh_core::prelude::*;
 
+pub use alerts::{Alerts, AlertsConfigRecord};
 pub use artifacts::{
     ArtifactDetail, ArtifactSummary, ArtifactVersionInfo, Artifacts, PublishArtifactInput,
 };
@@ -54,12 +56,13 @@ pub use sync_server::{
     Sync, SyncClientInfo, SyncConfigRecord, SyncGateway, SyncNetworkInfo, SyncRequestEnvelope,
     SyncServerStatus,
 };
-pub use workspace::{DirectoryInfo, PiBinaryInfo, Workspace};
+pub use workspace::{DirectoryInfo, PiBinaryInfo, ReadImageResult, Workspace};
 
 /// Exports native modules and classes to TSX (`import { ... } from "nsp-native"`).
 #[native_module("nsp-native")]
 fn native(registry: &mut Registry) {
     registry
+        .module::<Alerts>()
         .module::<Workspace>()
         .module::<WorkspaceFiles>()
         .module::<Runtime>()

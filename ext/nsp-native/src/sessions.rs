@@ -857,8 +857,8 @@ mod tests {
     #[test]
     fn encodes_cwd_like_pi() {
         assert_eq!(
-            encode_cwd_dir_name("/Users/spike/github-repos/nsp"),
-            "--Users-spike-github-repos-nsp--"
+            encode_cwd_dir_name("/workspace/nsp"),
+            "--workspace-nsp--"
         );
         assert_eq!(
             encode_cwd_dir_name("C:\\work\\nsp"),

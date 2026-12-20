@@ -462,6 +462,73 @@ export function Sidebar(props: {
     });
   });
 
+  interface ActiveTaskRow {
+    id: string;
+    kind: "needs_input" | "running";
+    title: string;
+    subtitle: string;
+    onPress: () => void;
+  }
+
+  const activeTasks = computed<ActiveTaskRow[]>(() => {
+    const rows: ActiveTaskRow[] = [];
+    const ws = sessionStore.workspace();
+    const extQueue = sessionStore.extensionUiQueue();
+    const activeSess = sessionStore.activeSessionEntry();
+    const activeTitle = activeSess
+      ? sessionDisplayTitle(activeSess)
+      : sessionStore.sessionName()?.trim() || ws?.name || bi("Active session", "当前会话");
+
+    if (extQueue.length > 0) {
+      rows.push({
+        id: `ext:${extQueue[0].id}`,
+        kind: "needs_input",
+        title: activeTitle,
+        subtitle: `${ws?.name ? `${ws.name} · ` : ""}${extQueue[0].title}`,
+        onPress: () => props.onReturnToChat(),
+      });
+    } else if (sessionStore.isStreaming()) {
+      rows.push({
+        id: `sess:${sessionStore.activeSessionFile() || ws?.path || "active"}`,
+        kind: "running",
+        title: activeTitle,
+        subtitle: `${ws?.name ? `${ws.name} · ` : ""}${sessionStore.liveActivity() || bi("Running…", "运行中…")}`,
+        onPress: () => props.onReturnToChat(),
+      });
+    }
+
+    for (const d of botStore.dispatches()) {
+      if (d.status !== "running") continue;
+      rows.push({
+        id: `dispatch:${d.id}`,
+        kind: "running",
+        title: d.title || d.prompt || d.projectName,
+        subtitle: `${d.projectName} · ${bi("Background", "后台运行")}`,
+        onPress: () => {
+          props.onReturnToChat();
+          void sessionStore.openWorkspace(d.projectPath, {
+            sessionPath: d.sessionPath || undefined,
+            promote: false,
+          });
+        },
+      });
+    }
+
+    if (botStore.isStreaming() || botStore.runningTimerId() !== null || memoryStore.dreaming()) {
+      rows.push({
+        id: "bot:live",
+        kind: "running",
+        title: "Bot",
+        subtitle: memoryStore.dreaming()
+          ? bi("Consolidating memory…", "整理记忆中…")
+          : botStore.liveActivity() || bi("Running scheduled task…", "执行定时任务中…"),
+        onPress: () => props.onSelectBot(),
+      });
+    }
+
+    return rows;
+  });
+
   return (
     <View class="h-full flex-1 bg-sidebar">
       {/* 40pt title row, clear of the macOS traffic lights */}
@@ -576,6 +643,60 @@ export function Sidebar(props: {
           </View>
         </RowButton>
       </View>
+
+      {/* Pinned Parallel Active Tasks strip (only visible when tasks are running or waiting input) */}
+      <If when={activeTasks().length > 0}>
+        <View testID="sidebar-active-tasks" class="gap-1 px-2 pt-1 pb-1.5">
+          <View class="flex-row items-center justify-between px-1.5">
+            <Text class="text-muted-foreground" style={CAPTION_STYLE}>
+              {bi("Active", "进行中")}
+            </Text>
+            <Text class="tabular-nums text-subtle-foreground" style={CAPTION_STYLE}>
+              {String(activeTasks().length)}
+            </Text>
+          </View>
+          <Each of={activeTasks()} key={(t) => t.id}>
+            {(task) => (
+              <RowButton
+                variant="ghost"
+                testID={`sidebar-active-task-${task().kind}`}
+                accessibilityLabel={`${task().kind === "needs_input" ? "Needs input" : "Running"}: ${task().title}`}
+                class={`w-full rounded-md border px-2.5 py-1.5 ${
+                  task().kind === "needs_input"
+                    ? "border-warning bg-warning-soft hover:bg-warning-soft"
+                    : "border-sidebar-border bg-card hover:bg-sidebar-accent"
+                }`}
+                onPress={() => task().onPress()}
+              >
+                <View class="w-full flex-row items-start gap-2">
+                  <View class="h-4 w-2.5 shrink-0 items-center justify-center">
+                    <LiveDot
+                      active
+                      tone={task().kind === "needs_input" ? "warning" : "primary"}
+                      size={6}
+                    />
+                  </View>
+                  <View class="min-w-0 flex-1 gap-0.5">
+                    <View class="flex-row items-center justify-between gap-1.5">
+                      <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-sidebar-foreground">
+                        {task().title}
+                      </Text>
+                      <If when={task().kind === "needs_input"}>
+                        <Text class="shrink-0 text-[10px] font-semibold text-warning">
+                          {bi("Confirm", "待确认")}
+                        </Text>
+                      </If>
+                    </View>
+                    <Text class="truncate text-subtle-foreground" style={CAPTION_STYLE}>
+                      {task().subtitle}
+                    </Text>
+                  </View>
+                </View>
+              </RowButton>
+            )}
+          </Each>
+        </View>
+      </If>
 
       {/* Projects section header with '+' add-project menu */}
       <SectionLabel

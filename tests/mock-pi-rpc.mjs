@@ -1257,7 +1257,7 @@ function runDispatchDemoTurn(promptText) {
   });
 }
 
-function runDemoTurn(promptText) {
+function runDemoTurn(promptText, images = []) {
   if (/ask-demo/i.test(promptText)) {
     runAskUserDemoTurn(promptText);
     return;
@@ -1276,7 +1276,14 @@ function runDemoTurn(promptText) {
   }
   isStreaming = true;
   const slowMode = promptText.toLowerCase().includes("slow");
-  const userMsg = { role: "user", content: promptText, timestamp: Date.now() };
+  const validImages = Array.isArray(images)
+    ? images.filter((i) => i && typeof i === "object" && i.type === "image" && typeof i.data === "string")
+    : [];
+  const userContent =
+    validImages.length > 0
+      ? [{ type: "text", text: promptText }, ...validImages]
+      : promptText;
+  const userMsg = { role: "user", content: userContent, timestamp: Date.now() };
   persistMessage(userMsg);
   if (sessionName) {
     persistSessionName(sessionName);
@@ -1378,10 +1385,16 @@ function runDemoTurn(promptText) {
     });
   });
 
+  const imageSummaryLine =
+    validImages.length > 0
+      ? `- Inspected ${validImages.length} attached image(s) (${validImages.map((i) => i.mimeType || "image/png").join(", ")})`
+      : null;
+
   const finalMarkdown = [
     `I inspected the workspace and updated \`src/config.ts\` for **${promptText}**.`,
     "",
     "### Summary",
+    ...(imageSummaryLine ? [imageSummaryLine] : []),
     "- Verified repository state with `git status -sb`",
     "- Increased default RPC timeout to `30000ms` and retries to `3`",
     "",
@@ -1750,7 +1763,7 @@ function handleCommand(cmd) {
       }
       respond(id, type, { disposition: isStreaming ? "queued" : "started" });
       if (!isStreaming) {
-        runDemoTurn(String(cmd.message || ""));
+        runDemoTurn(String(cmd.message || ""), cmd.images);
       }
       break;
     }

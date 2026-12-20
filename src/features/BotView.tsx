@@ -16,6 +16,14 @@ import { Input as BaseInput } from "nsh/base";
 import { revealPath, titleBar } from "nsh/desktop";
 import { type BotRunRecord, type TimelineEntry, type TimerRecord } from "nsp-native";
 import { bi } from "../i18n";
+import {
+  imageAttachmentsFromDrop,
+  imageAttachmentsFromPaste,
+  isImageUri,
+  MAX_IMAGE_ATTACHMENTS,
+  pickImageAttachments,
+} from "../lib/images";
+import { ImageAttachmentStrip } from "./ImageAttachmentStrip";
 import { formatDuration, formatRelativeTime, type ToolExecutionItem } from "../pi/types";
 import {
   botStore,
@@ -463,8 +471,19 @@ function TimelineTabPane(props: { composerRef?: (ref: InputRef | undefined) => v
     }
   });
 
+  const dragOver = signal(false);
   const hasDraft = () => botStore.draft().trim().length > 0;
+  const hasImages = () => botStore.pendingImages().length > 0;
+  const canSend = () => hasDraft() || hasImages();
   const live = () => botStore.liveTurn();
+
+  const attachBotImages = async () => {
+    const slots = MAX_IMAGE_ATTACHMENTS - botStore.pendingImages().length;
+    if (slots <= 0) return;
+    const { added, errors } = await pickImageAttachments(slots);
+    if (added.length > 0) botStore.addPendingImages(added);
+    if (errors.length > 0) botStore.error.set(errors[0]);
+  };
 
   const stateDotTone = (): DotTone => {
     if (botStore.isStreaming() || botStore.isConnecting() || botStore.runningTimerId() !== null) {
@@ -592,12 +611,41 @@ function TimelineTabPane(props: { composerRef?: (ref: InputRef | undefined) => v
       <View class="shrink-0 bg-background px-6 pt-2 pb-4">
         <View class="mx-auto w-full max-w-[800px]">
           <View
+            onFileDragEnter={(e) => {
+              if (e.uris.some((u, idx) => isImageUri(u, e.mimeTypes[idx]))) {
+                dragOver.set(true);
+              }
+            }}
+            onFileDragLeave={() => dragOver.set(false)}
+            onFileDrop={(e) => {
+              dragOver.set(false);
+              void imageAttachmentsFromDrop(e).then(({ added, errors }) => {
+                if (added.length > 0) botStore.addPendingImages(added);
+                if (errors.length > 0) botStore.error.set(errors[0]);
+              });
+            }}
             class={`overflow-hidden rounded-xl border bg-surface-elevated shadow-sm ${MOTION_CLASSES.hoverWash}`}
             classList={{
-              "border-ring": focused(),
-              "border-border-strong": !focused(),
+              "border-primary": dragOver(),
+              "border-ring": !dragOver() && focused(),
+              "border-border-strong": !dragOver() && !focused(),
             }}
           >
+            <If when={dragOver()}>
+              <View class="flex-row items-center justify-center gap-1.5 border-b border-primary bg-accent px-3 py-1.5">
+                <Icon name="image" size={13} tone="foreground" />
+                <Text class="text-xs font-medium text-foreground">
+                  {bi("Drop image(s) to send to Bot", "松开鼠标即可发送图片给 Bot")}
+                </Text>
+              </View>
+            </If>
+
+            <ImageAttachmentStrip
+              images={() => botStore.pendingImages()}
+              onRemove={(id) => botStore.removePendingImage(id)}
+              testID="bot-image-strip"
+            />
+
             <BaseInput
               ref={(node) => {
                 inputRef = node;
@@ -608,16 +656,24 @@ function TimelineTabPane(props: { composerRef?: (ref: InputRef | undefined) => v
               submitBehavior="submit"
               value={botStore.draft()}
               placeholder={bi(
-                "Message your Always-On Bot, ask it to set a timer, or type /dream…",
-                "给常驻 Bot 发消息、让它设置定时任务，或输入 /dream…",
+                "Message your Always-On Bot, paste a screenshot (⌘V), or type /dream…",
+                "给常驻 Bot 发消息、粘贴截图（⌘V），或输入 /dream…",
               )}
               accessibilityLabel={bi("Message to Bot", "给 Bot 发消息")}
               onChange={({ value }) => botStore.draft.set(value)}
+              onPaste={(e) => {
+                if ((e.files && e.files.length > 0) || (e.uris && e.uris.length > 0)) {
+                  void imageAttachmentsFromPaste(e).then(({ added, errors }) => {
+                    if (added.length > 0) botStore.addPendingImages(added);
+                    if (errors.length > 0) botStore.error.set(errors[0]);
+                  });
+                }
+              }}
               onCompositionChange={({ composing: isComp }) => composing.set(isComp)}
               onFocus={() => focused.set(true)}
               onBlur={() => focused.set(false)}
               onSubmit={() => {
-                if (!composing() && hasDraft()) {
+                if (!composing() && canSend()) {
                   void botStore.sendMessage();
                 }
               }}
@@ -639,6 +695,16 @@ function TimelineTabPane(props: { composerRef?: (ref: InputRef | undefined) => v
               </View>
 
               <View class="shrink-0 flex-row items-center gap-1.5">
+                <IconButton
+                  icon="image"
+                  size="sm"
+                  variant="ghost"
+                  disabled={botStore.isStreaming() || botStore.pendingImages().length >= MAX_IMAGE_ATTACHMENTS}
+                  accessibilityLabel={bi("Attach image", "添加图片")}
+                  tooltip={bi("Attach image (⌘V paste or drag-and-drop)", "添加图片（支持 ⌘V 粘贴或拖入）")}
+                  testID="bot-attach-image-btn"
+                  onPress={() => void attachBotImages()}
+                />
                 <If
                   when={botStore.isStreaming()}
                   else={
@@ -647,7 +713,7 @@ function TimelineTabPane(props: { composerRef?: (ref: InputRef | undefined) => v
                       icon="corner-down-left"
                       size="sm"
                       variant="primary"
-                      disabled={!hasDraft() || botStore.isConnecting()}
+                      disabled={!canSend() || botStore.isConnecting()}
                       testID="bot-send-btn"
                       onPress={() => void botStore.sendMessage()}
                     />

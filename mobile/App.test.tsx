@@ -12,30 +12,30 @@ const MOCK_URL = "http://127.0.0.1:17431";
 const MOCK_TOKEN = "nsp-mobile-test-token-2026";
 
 test("sync protocol normalizes Tailscale IP, MagicDNS, LAN, HTTPS, and pairing deep links", () => {
-  expect(normalizeHostBaseUrl("100.85.199.16")).toBe("http://100.85.199.16:7420");
-  expect(normalizeHostBaseUrl("100.85.199.16:8420")).toBe("http://100.85.199.16:8420");
-  expect(normalizeHostBaseUrl("spike.tail1234.ts.net")).toBe("https://spike.tail1234.ts.net");
+  expect(normalizeHostBaseUrl("100.64.0.1")).toBe("http://100.64.0.1:7420");
+  expect(normalizeHostBaseUrl("100.64.0.1:8420")).toBe("http://100.64.0.1:8420");
+  expect(normalizeHostBaseUrl("workstation.tail1234.ts.net")).toBe("https://workstation.tail1234.ts.net");
   expect(normalizeHostBaseUrl("https://nsp.example.com/")).toBe("https://nsp.example.com");
-  expect(toWebSocketUrl("http://100.85.199.16:7420")).toBe("ws://100.85.199.16:7420/ws");
-  expect(toWebSocketUrl("https://spike.tail1234.ts.net")).toBe("wss://spike.tail1234.ts.net/ws");
+  expect(toWebSocketUrl("http://100.64.0.1:7420")).toBe("ws://100.64.0.1:7420/ws");
+  expect(toWebSocketUrl("https://workstation.tail1234.ts.net")).toBe("wss://workstation.tail1234.ts.net/ws");
 
-  expect(classifyEndpointKind("http://100.85.199.16:7420")).toBe("tailscale");
-  expect(classifyEndpointKind("https://spike.tail1234.ts.net")).toBe("tailscale");
+  expect(classifyEndpointKind("http://100.64.0.1:7420")).toBe("tailscale");
+  expect(classifyEndpointKind("https://workstation.tail1234.ts.net")).toBe("tailscale");
   expect(classifyEndpointKind("http://192.168.1.25:7420")).toBe("lan");
   expect(classifyEndpointKind("https://nsp.company.com")).toBe("https");
 
   const link = buildPairingUrl({
-    url: "http://100.85.199.16:7420",
+    url: "http://100.64.0.1:7420",
     fallbackUrls: ["http://192.168.1.25:7420"],
     token: "tok-abc-1234567890",
-    name: "Spike MacBook",
+    name: "NSP MacBook",
   });
   expect(link.startsWith("nsp://connect?")).toBe(true);
   const parsed = parsePairingInput(link);
   expect(parsed).toEqual({
-    url: "http://100.85.199.16:7420",
+    url: "http://100.64.0.1:7420",
     token: "tok-abc-1234567890",
-    name: "Spike MacBook",
+    name: "NSP MacBook",
     fallbackUrls: ["http://192.168.1.25:7420"],
   });
 
@@ -87,7 +87,7 @@ test("pairs via nsp:// deep link, syncs live Sessions & Bot, answers ask_user_qu
   const pairingLink = buildPairingUrl({
     url: MOCK_URL,
     token: MOCK_TOKEN,
-    name: "Spike MacBook",
+    name: "NSP MacBook",
   });
 
   const app = await open("./App.tsx", {

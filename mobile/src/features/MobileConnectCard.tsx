@@ -392,7 +392,7 @@ function HostPairSheetBody(props: {
                     urlDraft.set(v);
                     testResult.set(null);
                   }}
-                  placeholder="100.85.199.16:7420 or https://mac.ts.net"
+                  placeholder="100.64.0.1:7420 or https://mac.ts.net"
                   keyboardType="url"
                   autoCapitalize="none"
                   testID="mobile-host-url-input"
@@ -433,7 +433,7 @@ function HostPairSheetBody(props: {
                 <Input
                   value={nameDraft()}
                   onChange={({ value: v }) => nameDraft.set(v)}
-                  placeholder="Spike MacBook Pro"
+                  placeholder="Work MacBook Pro"
                   testID="mobile-host-name-input"
                   class="h-11 rounded-lg border border-input bg-card px-3 text-sm text-foreground"
                 />

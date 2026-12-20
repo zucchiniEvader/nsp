@@ -2,6 +2,14 @@ import { cleanup, computed, effect, keymap, Scroll, signal, Text, View, type Inp
 import { Input } from "nsh/base";
 import { bi } from "../i18n";
 import {
+  imageAttachmentsFromDrop,
+  imageAttachmentsFromPaste,
+  isImageUri,
+  MAX_IMAGE_ATTACHMENTS,
+  pickImageAttachments,
+} from "../lib/images";
+import { ImageAttachmentStrip } from "./ImageAttachmentStrip";
+import {
   formatCost,
   formatModelName,
   formatTokens,
@@ -249,14 +257,25 @@ export function Composer(props: {
   });
   const focused = signal(false);
   const composing = signal(false);
+  const dragOver = signal(false);
   const rawSlashIndex = signal(0);
   const dismissedSlashDraft = signal<string | null>(null);
 
   const isStreaming = () => sessionStore.isStreaming();
   const connected = () => sessionStore.connection() === "connected";
   const hasDraft = () => sessionStore.draft().trim().length > 0;
+  const hasImages = () => sessionStore.pendingImages().length > 0;
+  const canSend = () => hasDraft() || hasImages();
   const hasQueue = () =>
     sessionStore.steeringQueue().length > 0 || sessionStore.followUpQueue().length > 0;
+
+  const attachFromPicker = async () => {
+    const slots = MAX_IMAGE_ATTACHMENTS - sessionStore.pendingImages().length;
+    if (slots <= 0) return;
+    const { added, errors } = await pickImageAttachments(slots);
+    if (added.length > 0) sessionStore.addPendingImages(added);
+    if (errors.length > 0) sessionStore.errorBanner.set(errors[0]);
+  };
 
   const modelItems = computed<SelectItem[]>(() =>
     sessionStore.models().map((m) => ({
@@ -492,12 +511,41 @@ export function Composer(props: {
 
         {/* Warm softly rounded composer card lifted slightly above the paper canvas */}
         <View
+          onFileDragEnter={(e) => {
+            if (e.uris.some((u, idx) => isImageUri(u, e.mimeTypes[idx]))) {
+              dragOver.set(true);
+            }
+          }}
+          onFileDragLeave={() => dragOver.set(false)}
+          onFileDrop={(e) => {
+            dragOver.set(false);
+            void imageAttachmentsFromDrop(e).then(({ added, errors }) => {
+              if (added.length > 0) sessionStore.addPendingImages(added);
+              if (errors.length > 0) sessionStore.errorBanner.set(errors[0]);
+            });
+          }}
           class={`overflow-hidden rounded-xl border bg-surface-elevated shadow-sm ${MOTION_CLASSES.hoverWash}`}
           classList={{
-            "border-ring": focused(),
-            "border-border-strong": !focused(),
+            "border-primary": dragOver(),
+            "border-ring": !dragOver() && focused(),
+            "border-border-strong": !dragOver() && !focused(),
           }}
         >
+          <If when={dragOver()}>
+            <View class="flex-row items-center justify-center gap-1.5 border-b border-primary bg-accent px-3 py-1.5">
+              <Icon name="image" size={13} tone="foreground" />
+              <Text class="text-xs font-medium text-foreground">
+                {bi("Drop image(s) to attach to this prompt", "松开鼠标即可附加图片")}
+              </Text>
+            </View>
+          </If>
+
+          <ImageAttachmentStrip
+            images={() => sessionStore.pendingImages()}
+            onRemove={(id) => sessionStore.removePendingImage(id)}
+            testID="composer-image-strip"
+          />
+
           <Input
             ref={(node) => {
               inputRef = node;
@@ -512,7 +560,7 @@ export function Composer(props: {
                 ? bi("Add a project folder first to start a Pi session…", "请先添加项目目录以开始 Pi 会话…")
                 : isStreaming()
                   ? bi("Type to steer Pi, queue a follow-up, or run /commands…", "输入内容以实时引导 Pi、排队追问或运行 /命令…")
-                  : bi("Ask Pi anything, or type / for commands (e.g. /goal)…", "向 Pi 提问，或输入 / 使用快捷命令（如 /goal）…")
+                  : bi("Ask Pi anything, paste a screenshot (⌘V), or type /…", "向 Pi 提问、粘贴截图（⌘V）或输入 / 使用快捷命令…")
             }
             accessibilityLabel={bi("Message to Pi", "给 Pi 发送消息")}
             onChange={({ value }) => {
@@ -520,11 +568,19 @@ export function Composer(props: {
               rawSlashIndex.set(0);
               sessionStore.draft.set(value);
             }}
+            onPaste={(e) => {
+              if ((e.files && e.files.length > 0) || (e.uris && e.uris.length > 0)) {
+                void imageAttachmentsFromPaste(e).then(({ added, errors }) => {
+                  if (added.length > 0) sessionStore.addPendingImages(added);
+                  if (errors.length > 0) sessionStore.errorBanner.set(errors[0]);
+                });
+              }
+            }}
             onCompositionChange={({ composing: isComp }) => composing.set(isComp)}
             onFocus={() => focused.set(true)}
             onBlur={() => focused.set(false)}
             onSubmit={() => {
-              if (hasDraft()) submit("auto");
+              if (canSend()) submit("auto");
             }}
             class="max-h-44 min-h-14 w-full px-3.5 pt-3 pb-1 text-sm leading-[22px] text-foreground placeholder:text-subtle-foreground"
           />
@@ -548,7 +604,7 @@ export function Composer(props: {
                 minPopupWidth={280}
                 disabled={!connected() || modelItems().length === 0}
                 testID="model-select"
-                class={inspectorStore.open() ? "max-w-36" : "max-w-44"}
+                class={inspectorStore.open() ? "max-w-30" : "max-w-44"}
               />
 
               <If when={thinkingItems().length > 1}>
@@ -572,12 +628,26 @@ export function Composer(props: {
               <SessionTelemetryControl />
             </View>
 
-            <View class="shrink-0 flex-row items-center gap-2">
+            <View class="shrink-0 flex-row items-center gap-1.5">
               <If when={!isStreaming() && !inspectorStore.open()}>
                 <Text class="text-xs text-subtle-foreground">
                   {bi("↵ send · ⇧↵ new line · / commands", "↵ 发送 · ⇧↵ 换行 · / 命令")}
                 </Text>
               </If>
+
+              <IconButton
+                icon="image"
+                size="sm"
+                variant="ghost"
+                disabled={!connected() || sessionStore.pendingImages().length >= MAX_IMAGE_ATTACHMENTS}
+                accessibilityLabel={bi("Attach image", "添加图片")}
+                tooltip={bi(
+                  "Attach image (also supports ⌘V paste & drag-and-drop)",
+                  "添加图片（也支持 ⌘V 粘贴截图或直接拖入）",
+                )}
+                testID="composer-attach-image-btn"
+                onPress={() => void attachFromPicker()}
+              />
 
               <If
                 when={isStreaming()}
@@ -588,7 +658,7 @@ export function Composer(props: {
                     variant="primary"
                     size="sm"
                     testID="send-button"
-                    disabled={!connected() || !hasDraft()}
+                    disabled={!connected() || !canSend()}
                     onPress={() => submit("auto")}
                   />
                 }
@@ -601,7 +671,7 @@ export function Composer(props: {
                     size="sm"
                     testID="steer-button"
                     tooltip={bi("Deliver after current tool call", "在当前工具调用完成后立即介入")}
-                    disabled={!connected() || !hasDraft()}
+                    disabled={!connected() || !canSend()}
                     onPress={() => submit("steer")}
                   />
                   <Button
@@ -611,7 +681,7 @@ export function Composer(props: {
                     size="sm"
                     testID="followup-button"
                     tooltip={bi("Queue until Pi finishes", "等待 Pi 完成当前回复后发送")}
-                    disabled={!connected() || !hasDraft()}
+                    disabled={!connected() || !canSend()}
                     onPress={() => submit("followUp")}
                   />
                   <Button
