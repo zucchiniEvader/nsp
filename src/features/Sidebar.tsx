@@ -36,7 +36,7 @@ function SessionRow(props: {
   session: () => SessionEntry;
   chatFocused: boolean;
   statusTone: () => DotTone;
-  statusActive: () => boolean;
+  backgroundRunning: () => boolean;
   onSelectSession?: () => void;
   onRename: (session: SessionEntry) => void;
   onDelete: (session: SessionEntry) => void;
@@ -45,7 +45,7 @@ function SessionRow(props: {
   const isLoadedSession = () => sessionStore.isSessionActive(props.session());
   const isActive = () => props.chatFocused && isLoadedSession();
   const isUnfocusedStreaming = () =>
-    !props.chatFocused && isLoadedSession() && props.statusActive();
+    !props.chatFocused && isLoadedSession() && props.backgroundRunning();
   const bgDispatch = () => botStore.dispatchForSession(props.session().path);
   const isBgRunning = () => bgDispatch()?.status === "running";
   const isBgError = () => bgDispatch()?.status === "error";
@@ -128,12 +128,12 @@ function SessionRow(props: {
                         </If>
                       }
                     >
-                      <LiveDot active tone="primary" size={6} />
+                      <LiveDot active={false} tone="primary" size={6} />
                     </If>
                   }
                 >
                   <LiveDot
-                    active={props.statusActive() || isBgRunning()}
+                    active={false}
                     tone={isBgRunning() ? "primary" : props.statusTone()}
                     size={6}
                   />
@@ -191,7 +191,7 @@ function ProjectSection(props: {
   chatFocused: boolean;
   filterQuery: () => string;
   statusTone: () => DotTone;
-  statusActive: () => boolean;
+  backgroundRunning: () => boolean;
   onSelectSession?: () => void;
   onRenameSession: (session: SessionEntry) => void;
   onDeleteSession: (session: SessionEntry) => void;
@@ -309,7 +309,7 @@ function ProjectSection(props: {
                 </Text>
 
                 <If when={!isExpanded() && botStore.hasRunningDispatchInProject(props.project().path)}>
-                  <LiveDot active tone="primary" size={6} />
+                  <LiveDot active={false} tone="primary" size={6} />
                 </If>
 
                 <If when={badgeCount() > 0}>
@@ -383,7 +383,7 @@ function ProjectSection(props: {
                     session={session}
                     chatFocused={props.chatFocused}
                     statusTone={props.statusTone}
-                    statusActive={props.statusActive}
+                    backgroundRunning={props.backgroundRunning}
                     onSelectSession={props.onSelectSession}
                     onRename={props.onRenameSession}
                     onDelete={props.onDeleteSession}
@@ -432,7 +432,7 @@ export function Sidebar(props: {
   const statusTone = (): DotTone => {
     const conn = sessionStore.connection();
     if (conn === "error") return "danger";
-    if (sessionStore.isStreaming() || sessionStore.isCompacting() || sessionStore.isSwitchingSession()) {
+    if (sessionStore.isCompacting() || sessionStore.isSwitchingSession()) {
       return "primary";
     }
     if (conn === "connecting") return "warning";
@@ -440,11 +440,9 @@ export function Sidebar(props: {
     return "muted";
   };
 
-  const statusActive = () =>
-    sessionStore.isStreaming() ||
-    sessionStore.isCompacting() ||
-    sessionStore.isSwitchingSession() ||
-    sessionStore.connection() === "connecting";
+  const backgroundRunning = () =>
+    (props.botOpen || props.pluginsOpen) &&
+    (sessionStore.isStreaming() || sessionStore.isCompacting());
 
   const filteredProjects = computed<ProjectEntry[]>(() => {
     const list = sessionStore.projects();
@@ -472,27 +470,32 @@ export function Sidebar(props: {
 
   const activeTasks = computed<ActiveTaskRow[]>(() => {
     const rows: ActiveTaskRow[] = [];
-    const ws = sessionStore.workspace();
     const extQueue = sessionStore.extensionUiQueue();
-    const activeSess = sessionStore.activeSessionEntry();
-    const activeTitle = activeSess
-      ? sessionDisplayTitle(activeSess)
-      : sessionStore.sessionName()?.trim() || ws?.name || bi("Active session", "当前会话");
+    const viewingChat = !props.botOpen && !props.pluginsOpen;
+    const getActiveTitle = () => {
+      const ws = sessionStore.workspace();
+      const activeSess = sessionStore.activeSessionEntry();
+      return activeSess
+        ? sessionDisplayTitle(activeSess)
+        : sessionStore.sessionName()?.trim() || ws?.name || bi("Active session", "当前会话");
+    };
 
     if (extQueue.length > 0) {
+      const ws = sessionStore.workspace();
       rows.push({
         id: `ext:${extQueue[0].id}`,
         kind: "needs_input",
-        title: activeTitle,
+        title: getActiveTitle(),
         subtitle: `${ws?.name ? `${ws.name} · ` : ""}${extQueue[0].title}`,
         onPress: () => props.onReturnToChat(),
       });
-    } else if (sessionStore.isStreaming()) {
+    } else if (!viewingChat && sessionStore.isStreaming()) {
+      const ws = sessionStore.workspace();
       rows.push({
         id: `sess:${sessionStore.activeSessionFile() || ws?.path || "active"}`,
         kind: "running",
-        title: activeTitle,
-        subtitle: `${ws?.name ? `${ws.name} · ` : ""}${sessionStore.liveActivity() || bi("Running…", "运行中…")}`,
+        title: getActiveTitle(),
+        subtitle: `${ws?.name ? `${ws.name} · ` : ""}${bi("In progress", "进行中")}`,
         onPress: () => props.onReturnToChat(),
       });
     }
@@ -514,14 +517,20 @@ export function Sidebar(props: {
       });
     }
 
-    if (botStore.isStreaming() || botStore.runningTimerId() !== null || memoryStore.dreaming()) {
+    const botBgRunning =
+      botStore.runningTimerId() !== null ||
+      memoryStore.dreaming() ||
+      (!props.botOpen && botStore.isStreaming());
+    if (botBgRunning) {
       rows.push({
         id: "bot:live",
         kind: "running",
         title: "Bot",
         subtitle: memoryStore.dreaming()
-          ? bi("Consolidating memory…", "整理记忆中…")
-          : botStore.liveActivity() || bi("Running scheduled task…", "执行定时任务中…"),
+          ? bi("Consolidating memory", "记忆整理中")
+          : botStore.runningTimerId() !== null
+            ? bi("Scheduled task", "定时任务进行中")
+            : bi("In progress", "进行中"),
         onPress: () => props.onSelectBot(),
       });
     }
@@ -595,18 +604,18 @@ export function Sidebar(props: {
             <View class="shrink-0 flex-row items-center gap-1.5 pr-0.5">
               <If
                 when={
-                  botStore.isStreaming() ||
                   botStore.runningTimerId() !== null ||
-                  memoryStore.dreaming()
+                  memoryStore.dreaming() ||
+                  (!props.botOpen && botStore.isStreaming())
                 }
               >
-                <LiveDot active tone="primary" size={6} />
+                <LiveDot active={false} tone="primary" size={6} />
               </If>
               <If
                 when={
-                  !botStore.isStreaming() &&
                   botStore.runningTimerId() === null &&
                   !memoryStore.dreaming() &&
+                  (props.botOpen || !botStore.isStreaming()) &&
                   botStore.armedTimerCount() > 0
                 }
               >
@@ -671,7 +680,7 @@ export function Sidebar(props: {
                 <View class="w-full flex-row items-start gap-2">
                   <View class="h-4 w-2.5 shrink-0 items-center justify-center">
                     <LiveDot
-                      active
+                      active={false}
                       tone={task().kind === "needs_input" ? "warning" : "primary"}
                       size={6}
                     />
@@ -792,7 +801,7 @@ export function Sidebar(props: {
                   chatFocused={!props.botOpen && !props.pluginsOpen}
                   filterQuery={() => sessionStore.sidebarFilter()}
                   statusTone={statusTone}
-                  statusActive={statusActive}
+                  backgroundRunning={backgroundRunning}
                   onSelectSession={props.onReturnToChat}
                   onRenameSession={props.onRenameSession}
                   onDeleteSession={props.onDeleteSession}

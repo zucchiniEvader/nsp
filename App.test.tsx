@@ -1197,3 +1197,80 @@ test("attaches PNG image via picker in Composer, sends ImageContent to Pi RPC, a
   await app.waitFor("id:user-message-images", { timeout: 4000 });
   await app.waitFor("text:/Inspected 1 attached image\\(s\\) \\(image\\/png\\)/", { timeout: 5000 });
 });
+
+test("reopens macOS main window from Dock both when hidden to tray and when closed", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1180,
+    height: 780,
+    storage: SEEDED_STORAGE,
+  });
+
+  await app.waitFor("text:Ready", { timeout: 6000 });
+
+  // 1. Default keepRunningInTray=true: closing hides window, Dock reopen restores it.
+  await app.window("main").pressClose();
+  expect(app.quit()).toBe(false);
+  expect(app.window("main").state()?.visible).toBe(false);
+
+  await app.reopen();
+  expect(app.window("main").state()?.visible).toBe(true);
+  await app.waitFor("id:composer-input", { timeout: 3000 });
+
+  // 2. keepRunningInTray=false: closing closes the window while app stays in macOS Dock;
+  //    clicking Dock (app.reopen) must recreate and focus the main window with state intact.
+  await app.press("id:sidebar-settings-btn");
+  await app.waitFor("id:settings-tab-alerts", { timeout: 3000 });
+  await app.press("id:settings-tab-alerts");
+  await app.waitFor("id:alerts-tray-toggle-btn", { timeout: 3000 });
+  await app.press("id:alerts-tray-toggle-btn");
+  await app.waitFor("text:Off", { timeout: 2000 });
+  await app.press("role:button[Done]");
+
+  await app.window("main").pressClose();
+  expect(app.quit()).toBe(false);
+  expect(app.window("main").state()).toBeNull();
+
+  await app.reopen();
+  expect(app.window("main").state()).not.toBeNull();
+  expect(app.window("main").state()?.visible).toBe(true);
+  await app.waitFor("id:composer-input", { timeout: 4000 });
+  await app.waitFor("text:Ready", { timeout: 4000 });
+});
+
+test("keeps live streaming updates inside main chat while TopBar shows coarse status and Sidebar/Composer stay static", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1220,
+    height: 780,
+    storage: SEEDED_STORAGE,
+  });
+
+  await app.waitFor("text:Ready", { timeout: 6000 });
+
+  await app.type("id:composer-input", "Run slow streaming status check");
+  await app.press("id:send-button");
+
+  // TopBar shows coarse "In progress" status; main viewport shows live activity;
+  // Composer telemetry stays "Ready" and Sidebar stays quiet while viewing Chat.
+  await app.waitFor("id:topbar-status", { timeout: 4000 });
+  await app.waitFor("text:In progress", { timeout: 4000 });
+  await app.waitFor("text:/Running bash…|Running edit…|Responding…/", { timeout: 4000 });
+  expect(app.shows("id:sidebar-active-tasks")).toBe(false);
+  expect(app.shows("text:Ready")).toBe(true);
+
+  // Switching away to Bot pins the background running session in Sidebar Active with coarse status.
+  await app.press("id:sidebar-bot-btn");
+  await app.waitFor("id:bot-view", { timeout: 3000 });
+  await app.waitFor("id:sidebar-active-tasks", { timeout: 3000 });
+  await app.waitFor("id:sidebar-active-task-running", { timeout: 3000 });
+
+  // Clicking the pinned task jumps back to Chat and hides the foreground Active card.
+  await app.press("id:sidebar-active-task-running");
+  await app.waitFor("id:topbar-status", { timeout: 3000 });
+  await app.waitFor("id:sidebar-active-tasks", { state: "gone", timeout: 3000 });
+
+  // Abort cleanly -> TopBar coarse status disappears once settled.
+  await app.press("id:stop-button");
+  await app.waitFor("id:topbar-status", { state: "gone", timeout: 4000 });
+});

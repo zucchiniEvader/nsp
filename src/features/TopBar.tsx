@@ -37,6 +37,14 @@ export function TopBar(props: {
 
   const connected = () => sessionStore.connection() === "connected";
 
+  const topBarStatus = (): string | null => {
+    if (sessionStore.isSwitchingSession()) return bi("Loading…", "加载中…");
+    if (sessionStore.isCompacting()) return bi("Compacting…", "压缩中…");
+    if (sessionStore.isMutatingHistory()) return bi("Updating…", "更新中…");
+    if (sessionStore.isStreaming()) return bi("In progress", "进行中");
+    return null;
+  };
+
   return (
     <View
       desktop={{ windowDrag: true }}
@@ -85,12 +93,12 @@ export function TopBar(props: {
               </View>
             )}
           </If>
-          <If when={sessionStore.liveActivity()}>
-            {(activity) => (
-              <View class="flex-row items-center gap-1.5">
-                <LiveDot active tone="primary" size={6} />
+          <If when={topBarStatus()}>
+            {(status) => (
+              <View testID="topbar-status" class="flex-row items-center gap-1.5">
+                <LiveDot active={false} tone="primary" size={6} />
                 <Text class="truncate text-xs text-muted-foreground">
-                  {activity()}
+                  {status()}
                 </Text>
               </View>
             )}

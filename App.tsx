@@ -14,7 +14,6 @@ import {
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import {
   Application,
-  currentWindow,
   isAvailable as desktopAvailable,
   Menu,
   Tray,
@@ -55,6 +54,7 @@ import "./assets/fonts/AKRDWGSCNFM-Bold.woff2";
 const isMac = platform.os === "macos";
 
 function AppShell() {
+  const mainWindowOpen = signal(true);
   const activeView = signal<"chat" | "plugins" | "bot">("chat");
   const pathDialogOpen = signal(false);
   const settingsOpen = signal(false);
@@ -134,7 +134,26 @@ function AppShell() {
     });
   });
 
+  const showMainWindow = () => {
+    if (!desktopAvailable) return;
+    const existing = Window.get("main");
+    if (existing) {
+      existing.show();
+      existing.focus();
+    } else {
+      mainWindowOpen.set(true);
+      queueMicrotask(() => {
+        const reopened = Window.get("main");
+        reopened?.show();
+        reopened?.focus();
+      });
+    }
+    alertsStore.setWindowHidden(false);
+    alertsStore.setWindowFocused(true);
+  };
+
   const openPlugins = () => {
+    showMainWindow();
     activeView.set("plugins");
     void pluginsStore.onOpenMarketplace();
     void skillsStore.refresh();
@@ -142,12 +161,14 @@ function AppShell() {
   };
 
   const openSkills = () => {
+    showMainWindow();
     pluginsStore.tab.set("skills");
     activeView.set("plugins");
     void skillsStore.refresh();
   };
 
   const openBot = (tab?: BotTab) => {
+    showMainWindow();
     activeView.set("bot");
     void botStore.onOpenBot(tab);
   };
@@ -157,6 +178,7 @@ function AppShell() {
   };
 
   const openSettings = (tab: SettingsTab = "general") => {
+    showMainWindow();
     settingsTab.set(tab);
     settingsOpen.set(true);
   };
@@ -220,19 +242,11 @@ function AppShell() {
   };
 
   const focusProjectFilter = () => {
+    showMainWindow();
     if (!sessionStore.sidebarOpen()) {
       sessionStore.toggleSidebar();
     }
     queueMicrotask(() => searchInput?.focus());
-  };
-
-  const showMainWindow = () => {
-    if (!desktopAvailable) return;
-    const mainWin = Window.get("main") ?? currentWindow();
-    mainWin.show();
-    mainWin.focus();
-    alertsStore.setWindowHidden(false);
-    alertsStore.setWindowFocused(true);
   };
 
   // Route clicks on OS desktop notifications directly to the relevant Bot or Session view.
@@ -263,25 +277,29 @@ function AppShell() {
     stopNotifPress();
   });
 
-  // Keep native window title aligned with active view, workspace, and session name.
+  const windowTitle = () => {
+    const view = activeView();
+    const ws = sessionStore.workspace();
+    const sName = sessionStore.sessionName();
+    return view === "plugins"
+      ? "Plugins — NSP"
+      : view === "bot"
+        ? "Bot — NSP"
+        : ws
+          ? sName
+            ? `${sName} · ${ws.name} — NSP`
+            : `${ws.name} — NSP`
+          : "NSP";
+  };
+
+  // Keep native window title, menu bar, Dock reopen, and Tray synchronized at the app root
+  // (above <Window>) so closing the main window on macOS never tears down Dock reopen handling.
   if (desktopAvailable) {
-    const win = currentWindow();
     effect(() => {
-      const view = activeView();
-      const ws = sessionStore.workspace();
-      const sName = sessionStore.sessionName();
-      const title =
-        view === "plugins"
-          ? "Plugins — NSP"
-          : view === "bot"
-            ? "Bot — NSP"
-            : ws
-              ? sName
-                ? `${sName} · ${ws.name} — NSP`
-                : `${ws.name} — NSP`
-              : "NSP";
-      win.set({
-        title,
+      const mainWin = Window.get("main");
+      if (!mainWin) return;
+      mainWin.set({
+        title: windowTitle(),
         titleBar: {
           style: "hidden",
           height: 40,
@@ -331,6 +349,7 @@ function AppShell() {
               shortcut: "mod+n",
               disabled: !connected,
               onSelect: () => {
+                showMainWindow();
                 activeView.set("chat");
                 void sessionStore.newSession();
               },
@@ -339,13 +358,17 @@ function AppShell() {
               label: bi("Open Project Folder…", "打开项目目录…"),
               shortcut: "mod+o",
               onSelect: () => {
+                showMainWindow();
                 activeView.set("chat");
                 void sessionStore.pickWorkspaceFolder();
               },
             },
             {
               label: bi("Enter Workspace Path…", "输入工作目录路径…"),
-              onSelect: () => pathDialogOpen.set(true),
+              onSelect: () => {
+                showMainWindow();
+                pathDialogOpen.set(true);
+              },
             },
             { type: "separator" },
             {
@@ -540,32 +563,32 @@ function AppShell() {
       ];
 
       Menu.setApplicationMenu(appMenu);
+      if (isMac) {
+        Menu.setDockMenu([
+          {
+            label: bi("Show NSP Window", "显示 NSP 窗口"),
+            onSelect: showMainWindow,
+          },
+          {
+            label: bi("Open Always-On Bot", "打开常驻 Bot"),
+            onSelect: () => openBot("timeline"),
+          },
+          { type: "separator" },
+          {
+            label: bi("Settings…", "设置…"),
+            onSelect: () => openSettings("general"),
+          },
+        ]);
+      }
     });
 
-    // Dock reopen brings main window forward cleanly (even when hidden to menu bar).
+    // Dock reopen brings main window forward cleanly — whether hidden to tray or closed on macOS.
     const stopReopen = Application.on("reopen", () => {
       showMainWindow();
     });
 
-    // Track focus & intercept window close button so NSP stays resident in the menu bar when enabled.
     alertsStore.setAttentionHandler((urgent) => {
-      win.requestAttention({ critical: urgent });
-    });
-
-    const stopFocus = win.on("focusChange", ({ focused }) => {
-      alertsStore.setWindowFocused(focused);
-      if (focused) alertsStore.setWindowHidden(false);
-    });
-
-    const stopClosePress = win.on("closePress", () => {
-      if (alertsStore.config().keepRunningInTray) {
-        win.hide();
-        alertsStore.setWindowHidden(true);
-        alertsStore.setWindowFocused(false);
-      } else {
-        win.close();
-        if (!isMac) Application.quit();
-      }
+      Window.get("main")?.requestAttention({ critical: urgent });
     });
 
     // Keep Application quit mode synced with the Menu Bar resident setting.
@@ -661,9 +684,10 @@ function AppShell() {
         },
         { type: "separator" },
         {
-          label: alertsStore.windowHidden()
-            ? bi("Show NSP Window", "显示 NSP 窗口")
-            : bi("Bring NSP to Front", "切换到 NSP 窗口"),
+          label:
+            !mainWindowOpen() || alertsStore.windowHidden()
+              ? bi("Show NSP Window", "显示 NSP 窗口")
+              : bi("Bring NSP to Front", "切换到 NSP 窗口"),
           onSelect: showMainWindow,
         },
         {
@@ -739,9 +763,8 @@ function AppShell() {
 
     cleanup(() => {
       Tray.set(null);
+      if (isMac) Menu.setDockMenu(null);
       alertsStore.setAttentionHandler(null);
-      stopFocus();
-      stopClosePress();
       stopReopen();
       stopQuit();
     });
@@ -827,7 +850,45 @@ function AppShell() {
   });
 
   return (
-    <View class="flex-1 bg-background">
+    <Window
+      id="main"
+      open={mainWindowOpen()}
+      title={windowTitle()}
+      closeOnPress={false}
+      defaultSize={{ width: 1180, height: 780 }}
+      minSize={{ width: 760, height: 520 }}
+      defaultPosition="center"
+      restoreBounds
+      titleBar={{
+        style: "hidden",
+        height: 40,
+        controlsOffset: isMac ? { x: 14, y: 13 } : undefined,
+      }}
+      onOpenChange={({ open }) => {
+        mainWindowOpen.set(open);
+        if (!open) {
+          alertsStore.setWindowHidden(true);
+          alertsStore.setWindowFocused(false);
+        }
+      }}
+      onFocusChange={({ focused }) => {
+        alertsStore.setWindowFocused(focused);
+        if (focused) alertsStore.setWindowHidden(false);
+      }}
+      onClosePress={() => {
+        if (alertsStore.config().keepRunningInTray) {
+          Window.get("main")?.hide();
+          alertsStore.setWindowHidden(true);
+          alertsStore.setWindowFocused(false);
+        } else {
+          mainWindowOpen.set(false);
+          alertsStore.setWindowHidden(true);
+          alertsStore.setWindowFocused(false);
+          if (!isMac) Application.quit();
+        }
+      }}
+    >
+      <View class="flex-1 bg-background">
       <ResizablePanelGroup
         axis="horizontal"
         handleClass="w-px bg-sidebar-border group-hover:bg-border-strong group-active:bg-ring transition-colors duration-60 ease-linear"
@@ -968,25 +1029,9 @@ function AppShell() {
         session={deleteTarget()}
         onClose={() => deleteTarget.set(null)}
       />
-    </View>
+      </View>
+    </Window>
   );
 }
 
-mount(() => (
-  <Window
-    id="main"
-    title="NSP"
-    closeOnPress={false}
-    defaultSize={{ width: 1180, height: 780 }}
-    minSize={{ width: 760, height: 520 }}
-    defaultPosition="center"
-    restoreBounds
-    titleBar={{
-      style: "hidden",
-      height: 40,
-      controlsOffset: isMac ? { x: 14, y: 13 } : undefined,
-    }}
-  >
-    <AppShell />
-  </Window>
-));
+mount(() => <AppShell />);

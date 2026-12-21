@@ -86,11 +86,7 @@ function SessionTelemetryControl() {
   const statusTone = (): DotTone => {
     const conn = sessionStore.connection();
     if (conn === "error") return "danger";
-    if (
-      sessionStore.isStreaming() ||
-      sessionStore.isCompacting() ||
-      sessionStore.isSwitchingSession()
-    ) {
+    if (sessionStore.isCompacting() || sessionStore.isSwitchingSession()) {
       return "primary";
     }
     if (conn === "connecting") return "warning";
@@ -98,19 +94,12 @@ function SessionTelemetryControl() {
     return "muted";
   };
 
-  const statusActive = () =>
-    sessionStore.isStreaming() ||
-    sessionStore.isCompacting() ||
-    sessionStore.isSwitchingSession() ||
-    sessionStore.connection() === "connecting";
-
   const statusLabel = () => {
     const conn = sessionStore.connection();
     if (conn === "error") return bi("Disconnected", "已断开");
     if (sessionStore.isSwitchingSession()) return bi("Loading…", "加载中…");
     if (conn === "connecting") return bi("Connecting…", "连接中…");
     if (sessionStore.isCompacting()) return bi("Compacting…", "压缩中…");
-    if (sessionStore.isStreaming()) return sessionStore.liveActivity() ?? bi("Running…", "运行中…");
     if (conn === "connected") return bi("Ready", "就绪");
     return bi("Idle", "空闲");
   };
@@ -150,7 +139,7 @@ function SessionTelemetryControl() {
           class="h-7 rounded-sm px-1.5"
         >
           <View class="flex-row items-center gap-1.5">
-            <LiveDot active={statusActive()} tone={statusTone()} size={6} />
+            <LiveDot active={false} tone={statusTone()} size={6} />
             <Text class="text-xs text-foreground">{statusLabel()}</Text>
             <If when={compactMetrics().length > 0}>
               <Text class="tabular-nums text-xs text-subtle-foreground">
@@ -173,7 +162,7 @@ function SessionTelemetryControl() {
             {bi("Session", "当前会话")}
           </Text>
           <View class="flex-row items-center gap-1.5">
-            <LiveDot active={statusActive()} tone={statusTone()} size={6} />
+            <LiveDot active={false} tone={statusTone()} size={6} />
             <Text class="text-xs text-popover-foreground">{statusLabel()}</Text>
           </View>
         </View>

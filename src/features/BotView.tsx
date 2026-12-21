@@ -486,16 +486,13 @@ function TimelineTabPane(props: { composerRef?: (ref: InputRef | undefined) => v
   };
 
   const stateDotTone = (): DotTone => {
-    if (botStore.isStreaming() || botStore.isConnecting() || botStore.runningTimerId() !== null) {
-      return "primary";
-    }
+    if (botStore.isConnecting()) return "warning";
     if (botStore.botAwake()) return "success";
     return "muted";
   };
 
   const stateLabel = () => {
-    if (botStore.liveActivity()) return botStore.liveActivity()!;
-    if (botStore.runningTimerId() !== null) return bi("Running scheduled task…", "正在执行定时任务…");
+    if (botStore.isConnecting()) return bi("Waking Bot…", "正在唤醒 Bot…");
     if (botStore.botAwake()) return bi("Awake · persistent session", "已唤醒 · 常驻会话");
     return bi("Asleep · wakes on send (0 idle tokens)", "休眠中 · 发送消息时唤醒（待机 0 消耗）");
   };
@@ -682,15 +679,7 @@ function TimelineTabPane(props: { composerRef?: (ref: InputRef | undefined) => v
 
             <View class="flex-row items-center justify-between gap-2 border-t border-border px-2.5 py-1.5">
               <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-                <LiveDot
-                  active={
-                    botStore.isStreaming() ||
-                    botStore.isConnecting() ||
-                    botStore.runningTimerId() !== null
-                  }
-                  tone={stateDotTone()}
-                  size={6}
-                />
+                <LiveDot active={false} tone={stateDotTone()} size={6} />
                 <Text class="truncate text-xs text-muted-foreground">{stateLabel()}</Text>
               </View>
 
@@ -1262,9 +1251,9 @@ export function BotView(props: {
   };
 
   const headerStatusText = () => {
-    if (botStore.runningTimerId() !== null) return bi("Running schedule…", "运行定时任务…");
-    if (memoryStore.dreaming()) return bi("Dreaming…", "整理记忆中…");
-    if (botStore.isStreaming()) return botStore.liveActivity() || bi("Working…", "处理中…");
+    if (botStore.runningTimerId() !== null) return bi("Running schedule", "定时任务进行中");
+    if (memoryStore.dreaming()) return bi("Dreaming", "整理记忆中");
+    if (botStore.isStreaming() || botStore.isConnecting()) return bi("In progress", "进行中");
     if (botStore.botAwake()) return bi("Awake", "已唤醒");
     return bi("Sleeping", "休眠中");
   };
@@ -1317,8 +1306,8 @@ export function BotView(props: {
 
           <Icon name="bot" size={14} tone="foreground" />
           <Text class="text-sm font-semibold text-foreground">Bot</Text>
-          <View class="flex-row items-center gap-1.5 pl-1">
-            <LiveDot active={isBusy()} tone={headerDotTone()} size={6} />
+          <View testID="bot-header-status" class="flex-row items-center gap-1.5 pl-1">
+            <LiveDot active={false} tone={headerDotTone()} size={6} />
             <Text class="text-xs text-muted-foreground">{headerStatusText()}</Text>
           </View>
         </View>
